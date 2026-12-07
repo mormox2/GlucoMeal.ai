@@ -2,6 +2,18 @@
 
 _Date : 8 octobre 2026 — périmètre : tout le dépôt (`server.ts`, `src/`, règles Firebase, configuration Vercel/PWA, dépendances, tests, documentation)._
 
+> **Mise à jour du 7 décembre 2026 — migration vers Supabase.** Depuis le 16 octobre 2026 (PR #2), l'application n'utilise plus Firebase : Auth, Firestore, Storage et App Check ont été retirés et remplacés par Supabase (Auth et Postgres avec RLS). Le rapport ci-dessous décrit l'état du 8 octobre et cite donc des fichiers qui n'existent plus (`firestore.rules`, `storage.rules`, `firebase.json`, `src/services/firebase.ts`). Voici où en sont les points concernés :
+>
+> | Point de l'audit | État depuis Supabase |
+> |---|---|
+> | C3 Codes de synchronisation | Table `sync_codes` protégée par RLS : création, modification et suppression par le seul créateur, expiration obligatoire (moins de 8 jours). Lecture par code uniquement via la fonction `get_sync_code` (codes non listables, réservée aux comptes connectés). Vérifié par les tests pgTAP `supabase/tests/rls.test.sql` (`npm run test:db`), qui remplacent les tests de l'émulateur Firestore. |
+> | TTL sur `syncCodes.expiresAt` | Sans objet : les codes expirés sont purgés chaque nuit par `pg_cron` (`supabase/migrations/20261016000000_init.sql`). |
+> | M8 Règles Storage | Sans objet : Firebase Storage n'était plus utilisé et a été retiré, aucune photo n'est stockée dans le cloud. |
+> | M9 App Check | Retiré avec Firebase. La protection contre la création massive de comptes anonymes repose sur les limites de débit de Supabase Auth et sur un **CAPTCHA (Turnstile ou hCaptcha) qui reste à activer** dans le tableau de bord Supabase. |
+> | M10 Suppression des données | La synchronisation cloud passe par Supabase, toujours avec accord préalable. « Supprimer toutes mes données » supprime le compte et ses données en cascade (fonction `delete_own_account`). |
+> | `ignoreUndefinedProperties` (Firestore) | Sans objet. |
+> | `npm run test:rules` | Remplacé par `npm run test:db` (pgTAP). |
+
 ## Statut des corrections
 
 **P0 corrigés** (branche `ccr-cf91edbc-mev0ol`) :
@@ -39,7 +51,7 @@ Autres corrections faites en chemin :
 - L'insuline active suppose que chaque bolus validé dans l'application a bien été injecté.
 - La lecture Bluetooth suit la norme Glucose Profile mais n'a pas pu être testée sur un vrai lecteur.
 - Les anciens codes de synchronisation (format court) ne sont plus lisibles.
-- Une politique TTL Firestore sur `syncCodes.expiresAt` reste à activer dans la console.
+- ~~Une politique TTL Firestore sur `syncCodes.expiresAt` reste à activer dans la console.~~ Sans objet depuis Supabase : purge nocturne par `pg_cron`.
 - La base d'aliments contient des identifiants en double (`reg-01` à `reg-08`) ; à dédoublonner (fait en P2).
 
 **P2 corrigés** :
@@ -58,7 +70,8 @@ Autres corrections faites en chemin :
 | M11 Modèles Gemini | `GEMINI_MODEL` (défaut `gemini-2.5-flash`), repli facultatif `GEMINI_FALLBACK_MODEL`, délai `GEMINI_TIMEOUT_MS` (25 s) | `serverAnalysis.test.ts` |
 | Section 4 | Chargement à la demande (Benchmark, portail, rapport, code-barres, CGM) et bibliothèques séparées : fichier principal de 2,5 Mo à 540 ko ; `api/index.js` régénéré par `npm run build` (en-tête « fichier généré ») ; `lang="fr"` puis langue et sens mis à jour dynamiquement ; `package.json` renommé, outils de build en `devDependencies` ; README corrigé ; correspondance exacte pour les portions apprises ; tri des repas côté client (repas sans `created_at` visibles) ; cache du service worker versionné à chaque build et réponses opaques non mises en cache ; commentaires AI Studio nettoyés (`metadata.json` conservé pour l'import dans AI Studio) ; tests des règles Firestore et Storage versionnés (`npm run test:rules`) ; identifiants en double de la base renommés ; métadonnées LinX/Syai inventées restantes (numéro de série, batterie, MARD, tendance, jours restants) supprimées | 150 tests + 6 tests de règles |
 
-Points restants :
+Points restants (mis à jour le 7 décembre 2026) :
+- CAPTCHA de Supabase Auth (Turnstile ou hCaptcha) à activer dans le tableau de bord, en remplacement d'App Check.
 - Limite de débit globale : nécessiterait un stockage partagé (Upstash Redis ou Vercel KV).
 - Le consentement est redemandé à tous les utilisateurs existants à la première ouverture.
 - Le dataset d'évaluation reste théorique : pour une vraie mesure de précision, il faut des repas pesés et photographiés.
