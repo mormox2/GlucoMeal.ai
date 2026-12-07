@@ -13,6 +13,9 @@ beforeAll(async () => {
   // avec une clé réelle ferait appeler Gemini (réseau) et rendrait ces tests non déterministes.
   process.env.GEMINI_API_KEY = '';
   process.env.AI_RELAY_API_KEY = '';
+  // Limiteur en mémoire : jamais de Redis réel pendant les tests
+  process.env.UPSTASH_REDIS_REST_URL = '';
+  process.env.KV_REST_API_URL = '';
   const { app } = await import('../../server');
   server = app.listen(0);
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));

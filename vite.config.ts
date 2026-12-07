@@ -29,6 +29,8 @@ export default defineConfig(() => {
             if (!id.includes('node_modules')) return undefined;
             if (/node_modules\/@supabase\//.test(id)) return 'vendor-supabase';
             if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+            // Icônes partagées par tous les écrans : un seul fichier plutôt qu'une multitude de petits
+            if (/node_modules\/lucide-react\//.test(id)) return 'vendor-icons';
             return undefined;
           },
         },

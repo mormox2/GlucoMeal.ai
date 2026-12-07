@@ -4293,6 +4293,96 @@ async function lookupBarcodeProduct(barcode) {
   return notFound;
 }
 
+// server/rateLimit.ts
+import { createHmac } from "node:crypto";
+function createMemoryStore(now = Date.now) {
+  const hits = /* @__PURE__ */ new Map();
+  return {
+    kind: "memory",
+    async hit(key, windowMs) {
+      const t = now();
+      const entry = hits.get(key);
+      if (!entry || t >= entry.resetAt) {
+        if (hits.size > 1e4) {
+          for (const [k, v] of hits) if (t >= v.resetAt) hits.delete(k);
+        }
+        const fresh = { count: 1, resetAt: t + windowMs };
+        hits.set(key, fresh);
+        return { ...fresh };
+      }
+      entry.count += 1;
+      return { ...entry };
+    }
+  };
+}
+function createUpstashStore(options) {
+  const baseUrl = options.url.replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 1500;
+  const now = options.now ?? Date.now;
+  return {
+    kind: "upstash",
+    async hit(key, windowMs) {
+      const response = await fetchImpl(`${baseUrl}/multi-exec`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${options.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify([
+          ["SET", key, "0", "PX", String(windowMs), "NX"],
+          ["INCR", key],
+          ["PTTL", key]
+        ]),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(body)) {
+        throw new Error(`Upstash ${response.status}: ${body?.error ?? "r\xE9ponse invalide"}`);
+      }
+      const failed = body.find((row) => row?.error);
+      if (failed) throw new Error(`Upstash: ${failed.error}`);
+      const count = Number(body[1]?.result);
+      const ttl = Number(body[2]?.result);
+      if (!Number.isFinite(count)) throw new Error("Upstash: compteur illisible");
+      return { count, resetAt: now() + (ttl > 0 ? ttl : windowMs) };
+    }
+  };
+}
+function createRateLimitStoreFromEnv(env = process.env) {
+  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+  return url && token ? createUpstashStore({ url, token }) : createMemoryStore();
+}
+function clientKey(ip, secret) {
+  return createHmac("sha256", secret).update(ip).digest("base64url").slice(0, 22);
+}
+var lastStoreWarning = 0;
+function rateLimiter(options) {
+  const secret = options.secret ?? process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN ?? "";
+  return (req, res, next) => {
+    const ip = req.ip || req.socket.remoteAddress || "127.0.0.1";
+    const key = `glucomeal:rl:${options.name}:${options.store.kind === "memory" ? ip : clientKey(ip, secret)}`;
+    const count = async () => {
+      try {
+        return await options.store.hit(key, options.windowMs);
+      } catch (err) {
+        if (Date.now() - lastStoreWarning > 6e4) {
+          lastStoreWarning = Date.now();
+          console.warn("Limiteur : stockage partag\xE9 indisponible, repli en m\xE9moire :", err?.message ?? err);
+        }
+        return options.fallback.hit(key, options.windowMs);
+      }
+    };
+    count().then(({ count: hits, resetAt }) => {
+      if (hits <= options.maxRequests) return next();
+      const retryAfterSec = Math.max(1, Math.ceil((resetAt - Date.now()) / 1e3));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      res.status(429).json({
+        error: options.message || "Trop de requ\xEAtes. Veuillez patienter avant de r\xE9essayer.",
+        retryAfterSec
+      });
+    }).catch(next);
+  };
+}
+
 // server.ts
 var app = express();
 app.set("trust proxy", process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : process.env.VERCEL ? 1 : false);
@@ -4326,31 +4416,9 @@ app.use((req, res, next) => {
   }
   next();
 });
-function rateLimiter(maxRequests, windowMs, customMessage) {
-  const hits = /* @__PURE__ */ new Map();
-  return (req, res, next) => {
-    const ip = req.ip || req.socket.remoteAddress || "127.0.0.1";
-    const now = Date.now();
-    const entry = hits.get(ip);
-    if (!entry || now > entry.resetTime) {
-      if (hits.size > 1e4) {
-        for (const [key, value] of hits) {
-          if (now > value.resetTime) hits.delete(key);
-        }
-      }
-      hits.set(ip, { count: 1, resetTime: now + windowMs });
-      return next();
-    }
-    if (entry.count >= maxRequests) {
-      return res.status(429).json({
-        error: customMessage || "Trop de requ\xEAtes. Veuillez patienter avant de r\xE9essayer.",
-        retryAfterSec: Math.ceil((entry.resetTime - now) / 1e3)
-      });
-    }
-    entry.count++;
-    next();
-  };
-}
+var rateLimitStore = createRateLimitStoreFromEnv();
+var rateLimitFallback = createMemoryStore();
+var limit = (name, maxRequests, windowMs, message) => rateLimiter({ name, maxRequests, windowMs, message, store: rateLimitStore, fallback: rateLimitFallback });
 app.use(express.json({ limit: "5mb" }));
 app.use((req, res, next) => {
   if (!req.url.startsWith("/api") && !req.url.startsWith("/assets") && !req.url.startsWith("/src") && !req.url.startsWith("/public") && !req.url.startsWith("/@") && !req.url.startsWith("/node_modules") && req.url !== "/" && !path.extname(req.url.split("?")[0])) {
@@ -4359,11 +4427,11 @@ app.use((req, res, next) => {
   next();
 });
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", service: "GlucoMeal AI Engine", version: "1.0.0" });
+  res.json({ status: "ok", service: "GlucoMeal AI Engine", version: "1.0.0", rateLimit: rateLimitStore.kind });
 });
 app.all("/api/sync/*", (req, res) => {
   res.status(410).json({
-    error: "Cette API de synchronisation a \xE9t\xE9 retir\xE9e. Utilisez la synchronisation Firestore de l\u2019application.",
+    error: "Cette API de synchronisation a \xE9t\xE9 retir\xE9e. Utilisez la synchronisation cloud de l\u2019application.",
     code: "SYNC_API_REMOVED"
   });
 });
@@ -4407,7 +4475,7 @@ app.post("/api/benchmark/evaluate", (req, res) => {
     res.status(500).json({ error: "Erreur lors de l\u2019\xE9valuation du benchmark", code: "SERVER_ERROR" });
   }
 });
-app.post("/api/benchmark/live-vision", rateLimiter(30, 60 * 1e3, "Trop de tests de vision."), async (req, res) => {
+app.post("/api/benchmark/live-vision", limit("live-vision", 30, 60 * 1e3, "Trop de tests de vision."), async (req, res) => {
   const startTime = Date.now();
   const { mealId, imageBase64 } = req.body || {};
   const targetMeal = [...TUNISIAN_DATASET, ...TUNISIAN_DATASET_100].find((m) => String(m.id) === String(mealId));
@@ -4460,7 +4528,7 @@ app.post("/api/benchmark/live-vision", rateLimiter(30, 60 * 1e3, "Trop de tests 
 function sendAnalysisError(res, status, code, error) {
   return res.status(status).json({ error, code });
 }
-app.post("/api/analyze-meal", rateLimiter(30, 60 * 1e3, "Trop de requ\xEAtes d\u2019analyse. Veuillez patienter une minute."), async (req, res) => {
+app.post("/api/analyze-meal", limit("analyze-meal", 30, 60 * 1e3, "Trop de requ\xEAtes d\u2019analyse. Veuillez patienter une minute."), async (req, res) => {
   try {
     const { mode, image, text, audioTranscript, barcode } = req.body || {};
     const ai = getAiProviders();
