@@ -97,6 +97,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg(null);
     setLoading(true);
 
+    // Jeton Turnstile absent, refusé ou expiré (CAPTCHA activé dans Supabase)
+    const captchaFailedMessage = isRtl
+      ? 'تعذّر التحقق من أنك لست روبوتًا. يرجى التحقق من اتصالك ثم إعادة المحاولة.'
+      : 'La vérification anti-robot a échoué. Vérifiez votre connexion puis réessayez.';
+
     try {
       const currentProfile = loadUserProfile();
       // Créer un compte ou s'y connecter, c'est demander la sauvegarde cloud (indiqué sous le formulaire)
@@ -128,6 +133,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 ? 'محاولات كثيرة جداً. يرجى الانتظار قليلاً ثم إعادة المحاولة.'
                 : 'Trop de tentatives. Veuillez patienter quelques minutes avant de réessayer.'
             );
+          } else if (code === 'captcha_failed') {
+            throw new Error(captchaFailedMessage);
           } else if (code === 'signup_disabled' || code === 'email_provider_disabled') {
             throw new Error(
               isRtl
@@ -181,6 +188,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 ? 'تم حظر الحساب مؤقتًا بسبب كثرة المحاولات. يرجى المحاولة لاحقًا.'
                 : 'Trop de tentatives infructueuses. Veuillez patienter avant de réessayer.'
             );
+          } else if (code === 'captcha_failed') {
+            throw new Error(captchaFailedMessage);
           } else if (code === 'email_provider_disabled') {
             throw new Error(
               isRtl

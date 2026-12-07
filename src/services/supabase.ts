@@ -2,6 +2,7 @@ import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { AnalyzedMeal, UserProfileDT1 } from '../types';
 import { generateSyncCode, isValidSyncCode, normalizeSyncCode } from '../utils/syncCode';
 import { isCloudSyncAllowed } from '../utils/consent';
+import { getCaptchaToken } from '../utils/captcha';
 
 // Configuration publique du projet Supabase (Project Settings > API). La clé publiable ne donne accès
 // qu'à ce que les politiques RLS autorisent (voir supabase/migrations).
@@ -64,6 +65,12 @@ export function getAuthErrorCode(err: any): string | undefined {
   return undefined;
 }
 
+/** Options CAPTCHA des appels Supabase Auth (vide si VITE_TURNSTILE_SITE_KEY n'est pas définie). */
+async function captchaOptions(): Promise<{ captchaToken?: string }> {
+  const captchaToken = await getCaptchaToken();
+  return captchaToken ? { captchaToken } : {};
+}
+
 let anonymousAuthDisabled = false;
 let pendingAnonymousSignIn: Promise<User> | null = null;
 
@@ -88,7 +95,7 @@ export async function ensureAuthenticatedUser(): Promise<User> {
   // Un seul compte anonyme même si plusieurs synchronisations démarrent en même temps
   pendingAnonymousSignIn ??= (async () => {
     try {
-      const { data, error } = await client.auth.signInAnonymously();
+      const { data, error } = await client.auth.signInAnonymously({ options: await captchaOptions() });
       if (error) throw error;
       if (!data.user) throw new Error('Connexion anonyme Supabase sans utilisateur.');
       return data.user;
@@ -274,13 +281,19 @@ export async function clearLocalCloudSession(): Promise<void> {
  * Connexion par e-mail et mot de passe (pour synchroniser sur plusieurs appareils)
  */
 export async function loginWithEmail(email: string, pass: string): Promise<User> {
-  const { data, error } = await requireClient().auth.signInWithPassword({ email, password: pass });
+  const client = requireClient();
+  const { data, error } = await client.auth.signInWithPassword({
+    email,
+    password: pass,
+    options: await captchaOptions(),
+  });
   if (error) throw error;
   return data.user;
 }
 
 export async function registerWithEmail(email: string, pass: string): Promise<User> {
-  const { data, error } = await requireClient().auth.signUp({ email, password: pass });
+  const client = requireClient();
+  const { data, error } = await client.auth.signUp({ email, password: pass, options: await captchaOptions() });
   if (error) throw error;
   // Sans session, le projet exige une confirmation d'e-mail (option « Confirm email » activée)
   if (!data.user || !data.session) {
