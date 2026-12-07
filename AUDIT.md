@@ -9,7 +9,7 @@ _Date : 8 octobre 2026 — périmètre : tout le dépôt (`server.ts`, `src/`, r
 > | C3 Codes de synchronisation | Table `sync_codes` protégée par RLS : création, modification et suppression par le seul créateur, expiration obligatoire (moins de 8 jours). Lecture par code uniquement via la fonction `get_sync_code` (codes non listables, réservée aux comptes connectés). Vérifié par les tests pgTAP `supabase/tests/rls.test.sql` (`npm run test:db`), qui remplacent les tests de l'émulateur Firestore. |
 > | TTL sur `syncCodes.expiresAt` | Sans objet : les codes expirés sont purgés chaque nuit par `pg_cron` (`supabase/migrations/20261016000000_init.sql`). |
 > | M8 Règles Storage | Sans objet : Firebase Storage n'était plus utilisé et a été retiré, aucune photo n'est stockée dans le cloud. |
-> | M9 App Check | Retiré avec Firebase. La protection contre la création massive de comptes anonymes repose sur les limites de débit de Supabase Auth et sur un **CAPTCHA (Turnstile ou hCaptcha) qui reste à activer** dans le tableau de bord Supabase. |
+> | M9 App Check | Retiré avec Firebase. Remplacé par les limites de débit de Supabase Auth et un CAPTCHA Cloudflare Turnstile, intégré dans l'application (connexions anonymes et par e-mail, inscriptions) et activé par `VITE_TURNSTILE_SITE_KEY`. **Reste à faire** : créer la clé Turnstile, la déployer, puis activer le CAPTCHA dans Supabase (Authentication > Attack Protection). |
 > | M10 Suppression des données | La synchronisation cloud passe par Supabase, toujours avec accord préalable. « Supprimer toutes mes données » supprime le compte et ses données en cascade (fonction `delete_own_account`). |
 > | `ignoreUndefinedProperties` (Firestore) | Sans objet. |
 > | `npm run test:rules` | Remplacé par `npm run test:db` (pgTAP). |
@@ -71,7 +71,7 @@ Autres corrections faites en chemin :
 | Section 4 | Chargement à la demande (Benchmark, portail, rapport, code-barres, CGM) et bibliothèques séparées : fichier principal de 2,5 Mo à 540 ko ; `api/index.js` régénéré par `npm run build` (en-tête « fichier généré ») ; `lang="fr"` puis langue et sens mis à jour dynamiquement ; `package.json` renommé, outils de build en `devDependencies` ; README corrigé ; correspondance exacte pour les portions apprises ; tri des repas côté client (repas sans `created_at` visibles) ; cache du service worker versionné à chaque build et réponses opaques non mises en cache ; commentaires AI Studio nettoyés (`metadata.json` conservé pour l'import dans AI Studio) ; tests des règles Firestore et Storage versionnés (`npm run test:rules`) ; identifiants en double de la base renommés ; métadonnées LinX/Syai inventées restantes (numéro de série, batterie, MARD, tendance, jours restants) supprimées | 150 tests + 6 tests de règles |
 
 Points restants (mis à jour le 7 décembre 2026) :
-- CAPTCHA de Supabase Auth (Turnstile ou hCaptcha) à activer dans le tableau de bord, en remplacement d'App Check.
+- CAPTCHA Turnstile (remplace App Check) : intégré dans l'application, reste à créer la clé Cloudflare, la déployer (`VITE_TURNSTILE_SITE_KEY`) puis l'activer dans Supabase, dans cet ordre.
 - Limite de débit globale : nécessiterait un stockage partagé (Upstash Redis ou Vercel KV).
 - Le consentement est redemandé à tous les utilisateurs existants à la première ouverture.
 - Le dataset d'évaluation reste théorique : pour une vraie mesure de précision, il faut des repas pesés et photographiés.

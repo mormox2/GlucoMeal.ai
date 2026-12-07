@@ -370,14 +370,21 @@ Cette commande compile le frontend Vite dans `/dist` puis régénère `api/index
 | `VERCEL` | Auto | Détecte l'exécution en environnement Vercel Serverless. |
 | `VITE_SUPABASE_URL` | Pour le cloud | URL du projet Supabase. Sans elle, l'application fonctionne en mode 100 % local. |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Pour le cloud | Clé publiable du projet (ou ancienne clé « anon »). Publique : la sécurité repose sur les politiques RLS. |
+| `VITE_TURNSTILE_SITE_KEY` | Recommandé | Clé de site Cloudflare Turnstile : CAPTCHA des connexions et inscriptions Supabase. À déployer **avant** d'activer le CAPTCHA dans Supabase (voir ci-dessus). |
 
 ### Mise en place de Supabase (plan gratuit)
 
 1. Créer un projet sur [supabase.com](https://supabase.com) en choisissant une **région de l'Union européenne** (la politique de confidentialité l'indique).
-2. **Authentication > Sign In / Providers** : activer « Allow anonymous sign-ins » et désactiver « Confirm email ». Activer une protection CAPTCHA (Turnstile ou hCaptcha) est recommandé contre la création massive de comptes anonymes.
+2. **Authentication > Sign In / Providers** : activer « Allow anonymous sign-ins » et désactiver « Confirm email ».
 3. Appliquer le schéma : `npx supabase link --project-ref <ref>` puis `npx supabase db push` (ou coller `supabase/migrations/*.sql` dans l'éditeur SQL).
 4. Renseigner `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` dans `.env` et dans les variables d'environnement Vercel.
-5. Un projet gratuit inactif pendant une semaine est mis en pause : à surveiller avant une utilisation avec de vrais patients.
+5. **CAPTCHA (recommandé)** contre la création massive de comptes anonymes, dans cet ordre :
+   1. Sur Cloudflare (gratuit) : **Turnstile > Add widget**, mode « Managed », en ajoutant les domaines de l'application (et `localhost` pour le développement). Récupérer la clé de site et la clé secrète.
+   2. Renseigner `VITE_TURNSTILE_SITE_KEY` (clé de site) dans `.env` et dans Vercel, puis **redéployer**.
+   3. Seulement ensuite : Supabase **Authentication > Attack Protection** (page `auth/protection`, « Bot and Abuse Protection » selon la version du tableau de bord) > activer « Enable Captcha protection », fournisseur Turnstile, clé secrète de Cloudflare.
+
+   Dans l'autre ordre, les connexions et inscriptions échouent tant que la nouvelle version n'est pas en ligne. Le widget reste invisible et n'apparaît que si Cloudflare demande une action.
+6. Un projet gratuit inactif pendant une semaine est mis en pause : à surveiller avant une utilisation avec de vrais patients.
 
 En local : `npx supabase start` (Docker requis) lance une base identique sur `http://127.0.0.1:54321`, avec la clé publiable affichée par la commande.
 
@@ -438,7 +445,7 @@ La base Supabase est verrouillée par des politiques Row Level Security définie
 - **Délégation médicale & parentale** : accès en lecture seule pour les comptes enregistrés dans la table `delegates`, révocable par le patient.
 - **Validation stricte des schémas** : contraintes CHECK sur les glucides totaux (0 à 1000 g), l'unité glycémique, la cible et l'ISF, le format des identifiants.
 - **Codes de partage** : modifiables par leur seul créateur, lisibles par code via la fonction `get_sync_code` tant qu'ils n'ont pas expiré, jamais listables ; les codes expirés sont purgés chaque nuit (pg_cron).
-- **Anti-abus** : limites de débit de Supabase Auth ; CAPTCHA activable dans le tableau de bord.
+- **Anti-abus** : limites de débit de Supabase Auth ; CAPTCHA Cloudflare Turnstile sur les connexions anonymes, les connexions par e-mail et les inscriptions (`src/utils/captcha.ts`), à activer dans Supabase une fois `VITE_TURNSTILE_SITE_KEY` déployée.
 
 ---
 
