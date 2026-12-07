@@ -313,7 +313,7 @@ GlucoMeal.ai/
 
 ### Prérequis
 - [Node.js](https://nodejs.org/) v18 ou supérieur (v20+ recommandé)
-- [npm](https://www.npmjs.com/) ou [bun](https://bun.sh/)
+- [npm](https://www.npmjs.com/) (seul gestionnaire de paquets utilisé : `package-lock.json` fait foi)
 - Une clé API [Google AI Studio (Gemini API)](https://aistudio.google.com/)
 
 ### 1. Cloner le Dépôt
@@ -365,6 +365,7 @@ Cette commande compile le frontend Vite dans `/dist` puis régénère `api/index
 | `AI_RELAY_TIMEOUT_MS` | Non | Délai maximal d'un appel au relais en ms (défaut `25000`). |
 | `ALLOWED_ORIGINS` | Non | Origines autorisées par CORS, séparées par des virgules (défaut `https://glucomeal-ai.vercel.app` ; le même hôte est toujours autorisé). |
 | `TRUST_PROXY` | Non | Nombre de proxys de confiance pour l'IP client du limiteur (défaut `1` sur Vercel, désactivé sinon). |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Recommandé | Upstash Redis (gratuit, région UE) : rend la limite de débit des analyses **globale** à toutes les instances Vercel. Sans elles, chaque instance compte séparément. `KV_REST_API_URL` / `KV_REST_API_TOKEN` (intégration Upstash de Vercel) sont aussi acceptées. `/api/health` indique `"rateLimit": "upstash"` ou `"memory"`. |
 | `APP_URL` | Non | URL canonique de l'application (ex: `https://glucomeal.ai`). |
 | `PORT` | Non | Port d'écoute du serveur local (par défaut `3000`). |
 | `VERCEL` | Auto | Détecte l'exécution en environnement Vercel Serverless. |
@@ -445,6 +446,7 @@ La base Supabase est verrouillée par des politiques Row Level Security définie
 - **Délégation médicale & parentale** : accès en lecture seule pour les comptes enregistrés dans la table `delegates`, révocable par le patient.
 - **Validation stricte des schémas** : contraintes CHECK sur les glucides totaux (0 à 1000 g), l'unité glycémique, la cible et l'ISF, le format des identifiants.
 - **Codes de partage** : modifiables par leur seul créateur, lisibles par code via la fonction `get_sync_code` tant qu'ils n'ont pas expiré, jamais listables ; les codes expirés sont purgés chaque nuit (pg_cron).
+- **Limite de débit de l'analyse IA** : 30 requêtes par minute et par IP sur `/api/analyze-meal`, globale avec Upstash Redis (seul un HMAC de l'IP est stocké, 60 secondes), par instance sinon ; repli automatique en mémoire si Redis ne répond pas (`server/rateLimit.ts`).
 - **Anti-abus** : limites de débit de Supabase Auth ; CAPTCHA Cloudflare Turnstile sur les connexions anonymes, les connexions par e-mail et les inscriptions (`src/utils/captcha.ts`), à activer dans Supabase une fois `VITE_TURNSTILE_SITE_KEY` déployée.
 
 ---

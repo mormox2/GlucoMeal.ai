@@ -14,6 +14,7 @@ import {
 } from './server/analysis';
 import { parseTextLocally } from './server/localParser';
 import { lookupBarcodeProduct } from './server/barcode';
+import { createMemoryStore, createRateLimitStoreFromEnv, rateLimiter } from './server/rateLimit';
 
 const app = express();
 
@@ -60,38 +61,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// Limiteur de débit en mémoire. Chaque limiteur a son propre compteur par IP (la clé ne dépend pas du
-// chemin). Sur Vercel, chaque instance a sa mémoire : la limite est donc par instance ; un stockage
-// partagé (Redis / Vercel KV) serait nécessaire pour une limite globale.
-function rateLimiter(maxRequests: number, windowMs: number, customMessage?: string) {
-  const hits = new Map<string, { count: number; resetTime: number }>();
-  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
-    const now = Date.now();
-    const entry = hits.get(ip);
-
-    if (!entry || now > entry.resetTime) {
-      // Purge des compteurs expirés pour éviter une croissance illimitée de la mémoire
-      if (hits.size > 10_000) {
-        for (const [key, value] of hits) {
-          if (now > value.resetTime) hits.delete(key);
-        }
-      }
-      hits.set(ip, { count: 1, resetTime: now + windowMs });
-      return next();
-    }
-
-    if (entry.count >= maxRequests) {
-      return res.status(429).json({
-        error: customMessage || 'Trop de requêtes. Veuillez patienter avant de réessayer.',
-        retryAfterSec: Math.ceil((entry.resetTime - now) / 1000),
-      });
-    }
-
-    entry.count++;
-    next();
-  };
-}
+// Limiteur de débit : global avec Upstash Redis, sinon par instance (voir server/rateLimit.ts)
+const rateLimitStore = createRateLimitStoreFromEnv();
+const rateLimitFallback = createMemoryStore();
+const limit = (name: string, maxRequests: number, windowMs: number, message: string) =>
+  rateLimiter({ name, maxRequests, windowMs, message, store: rateLimitStore, fallback: rateLimitFallback });
 
 // Les photos sont réduites côté client ; la limite des fonctions Vercel est de 4,5 Mo
 app.use(express.json({ limit: '5mb' }));
@@ -115,15 +89,16 @@ app.use((req, res, next) => {
 
 // API Healthcheck
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'GlucoMeal AI Engine', version: '1.0.0' });
+  // rateLimit : « upstash » (limite globale) ou « memory » (limite par instance)
+  res.json({ status: 'ok', service: 'GlucoMeal AI Engine', version: '1.0.0', rateLimit: rateLimitStore.kind });
 });
 
 // L'ancienne API de synchronisation par code (/api/sync/push et /api/sync/pull) n'avait aucune
 // authentification : n'importe qui pouvait lire ou écraser un dossier médical. Elle est retirée ;
-// la synchronisation passe uniquement par Firestore (règles d'accès par propriétaire).
+// la synchronisation passe uniquement par Supabase (politiques RLS par propriétaire).
 app.all('/api/sync/*', (req, res) => {
   res.status(410).json({
-    error: 'Cette API de synchronisation a été retirée. Utilisez la synchronisation Firestore de l’application.',
+    error: 'Cette API de synchronisation a été retirée. Utilisez la synchronisation cloud de l’application.',
     code: 'SYNC_API_REMOVED',
   });
 });
@@ -180,7 +155,7 @@ app.post('/api/benchmark/evaluate', (req, res) => {
 
 // Benchmark : inférence réelle sur une PHOTO du repas de référence, avec le même pipeline que
 // l'application (le modèle ne reçoit ni le nom, ni le poids, ni les ingrédients du plat).
-app.post('/api/benchmark/live-vision', rateLimiter(30, 60 * 1000, 'Trop de tests de vision.'), async (req, res) => {
+app.post('/api/benchmark/live-vision', limit('live-vision', 30, 60 * 1000, 'Trop de tests de vision.'), async (req, res) => {
   const startTime = Date.now();
   const { mealId, imageBase64 } = req.body || {};
   const targetMeal = [...TUNISIAN_DATASET, ...TUNISIAN_DATASET_100].find((m) => String(m.id) === String(mealId));
@@ -240,7 +215,7 @@ function sendAnalysisError(res: express.Response, status: number, code: string, 
 }
 
 // Analyse d'un repas (photo, texte, voix, code-barres, étiquette)
-app.post('/api/analyze-meal', rateLimiter(30, 60 * 1000, 'Trop de requêtes d’analyse. Veuillez patienter une minute.'), async (req, res) => {
+app.post('/api/analyze-meal', limit('analyze-meal', 30, 60 * 1000, 'Trop de requêtes d’analyse. Veuillez patienter une minute.'), async (req, res) => {
   try {
     const { mode, image, text, audioTranscript, barcode } = req.body || {};
     const ai = getAiProviders();

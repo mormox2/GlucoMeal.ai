@@ -7,3 +7,8 @@ coverage/
 .env*
 !.env.example
 .vercel
+# npm est le seul gestionnaire de paquets : un second fichier de verrouillage divergerait de package-lock.json
+bun.lock
+bun.lockb
+yarn.lock
+pnpm-lock.yaml

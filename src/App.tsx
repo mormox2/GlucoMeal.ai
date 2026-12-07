@@ -1,23 +1,13 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Header } from './components/Header';
 import { HomeMealEntry } from './components/HomeMealEntry';
-import { PhotoInputModal } from './components/PhotoInputModal';
 import { TextInputModal } from './components/TextInputModal';
-import { VoiceInputModal } from './components/VoiceInputModal';
-import { PortionAdjustmentView } from './components/PortionAdjustmentView';
 import { MealValidationSuccess } from './components/MealValidationSuccess';
-import { FoodDatabaseView } from './components/FoodDatabaseView';
-import { HistoryView } from './components/HistoryView';
-import { UserProfileModal } from './components/UserProfileModal';
-import { PostPrandialEntryModal } from './components/PostPrandialEntryModal';
-import { AutoTitrationModal } from './components/AutoTitrationModal';
-import { CloudSyncModal } from './components/CloudSyncModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import { PostPrandialReminderBanner } from './components/PostPrandialReminderBanner';
 import { BottomNav } from './components/BottomNav';
 import { LandingPageView } from './components/LandingPageView';
-import { AuthScreen } from './components/AuthScreen';
 import { ConsentScreen } from './components/ConsentScreen';
 import { Analytics } from '@vercel/analytics/react';
 import { ConsentState, loadConsent } from './utils/consent';
@@ -52,6 +42,48 @@ const CGMSyncModal = lazy(() => import('./components/CGMSyncModal').then((m) => 
 const DoctorPortalView = lazy(() =>
   import('./components/DoctorPortalView').then((m) => ({ default: m.DoctorPortalView }))
 );
+
+// Écrans et fenêtres secondaires : hors du fichier principal pour accélérer le premier affichage,
+// puis préchargés pendant un temps mort (le service worker les met en cache pour l'usage hors ligne)
+const lazyNamed = <K extends string, M extends Record<K, React.ComponentType<any>>>(
+  loader: () => Promise<M>,
+  name: K
+) => lazy(() => loader().then((m) => ({ default: m[name] })));
+
+const loadPortionAdjustmentView = () => import('./components/PortionAdjustmentView');
+const loadHistoryView = () => import('./components/HistoryView');
+const loadFoodDatabaseView = () => import('./components/FoodDatabaseView');
+const loadUserProfileModal = () => import('./components/UserProfileModal');
+const loadPhotoInputModal = () => import('./components/PhotoInputModal');
+const loadVoiceInputModal = () => import('./components/VoiceInputModal');
+const loadPostPrandialEntryModal = () => import('./components/PostPrandialEntryModal');
+const loadAutoTitrationModal = () => import('./components/AutoTitrationModal');
+const loadCloudSyncModal = () => import('./components/CloudSyncModal');
+const loadAuthScreen = () => import('./components/AuthScreen');
+
+const PortionAdjustmentView = lazyNamed(loadPortionAdjustmentView, 'PortionAdjustmentView');
+const HistoryView = lazyNamed(loadHistoryView, 'HistoryView');
+const FoodDatabaseView = lazyNamed(loadFoodDatabaseView, 'FoodDatabaseView');
+const UserProfileModal = lazyNamed(loadUserProfileModal, 'UserProfileModal');
+const PhotoInputModal = lazyNamed(loadPhotoInputModal, 'PhotoInputModal');
+const VoiceInputModal = lazyNamed(loadVoiceInputModal, 'VoiceInputModal');
+const PostPrandialEntryModal = lazyNamed(loadPostPrandialEntryModal, 'PostPrandialEntryModal');
+const AutoTitrationModal = lazyNamed(loadAutoTitrationModal, 'AutoTitrationModal');
+const CloudSyncModal = lazyNamed(loadCloudSyncModal, 'CloudSyncModal');
+const AuthScreen = lazyNamed(loadAuthScreen, 'AuthScreen');
+
+const PREFETCHED_CHUNKS = [
+  loadPortionAdjustmentView,
+  loadHistoryView,
+  loadFoodDatabaseView,
+  loadUserProfileModal,
+  loadPhotoInputModal,
+  loadVoiceInputModal,
+  loadPostPrandialEntryModal,
+  loadAutoTitrationModal,
+  loadCloudSyncModal,
+  loadAuthScreen,
+];
 
 const lazyFallback = (
   <div className="py-16 flex justify-center text-emerald-700">
@@ -115,6 +147,20 @@ export default function App() {
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  }, []);
+
+  // Préchargement des écrans secondaires une fois l'affichage initial terminé
+  useEffect(() => {
+    const prefetch = () => PREFETCHED_CHUNKS.forEach((load) => void load().catch(() => undefined));
+    const idle = (window as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (idle) {
+      const id = idle(prefetch, { timeout: 5000 });
+      return () => (window as any).cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(prefetch, 2000);
+    return () => clearTimeout(timer);
   }, []);
 
   // Envoi des écritures en attente (démarrage, retour du réseau, connexion)
@@ -376,22 +422,24 @@ export default function App() {
     return (
       <>
         {analytics}
-        <AuthScreen
-          initialMode={authInitialMode}
-          onSuccess={(updatedProfile) => {
-            setUserProfile(updatedProfile);
-            // La connexion à un compte active la sauvegarde cloud (voir AuthScreen)
-            setConsent(loadConsent());
-            setSavedMeals(loadSavedMeals());
-            localStorage.setItem('glucomal_screen_preference_v1', 'app');
-            setViewScreen('app');
-          }}
-          onCancel={() => {
-            localStorage.setItem('glucomal_screen_preference_v1', 'app');
-            setViewScreen('app');
-          }}
-          onBackToLanding={() => setViewScreen('landing')}
-        />
+        <Suspense fallback={lazyFallback}>
+          <AuthScreen
+            initialMode={authInitialMode}
+            onSuccess={(updatedProfile) => {
+              setUserProfile(updatedProfile);
+              // La connexion à un compte active la sauvegarde cloud (voir AuthScreen)
+              setConsent(loadConsent());
+              setSavedMeals(loadSavedMeals());
+              localStorage.setItem('glucomal_screen_preference_v1', 'app');
+              setViewScreen('app');
+            }}
+            onCancel={() => {
+              localStorage.setItem('glucomal_screen_preference_v1', 'app');
+              setViewScreen('app');
+            }}
+            onBackToLanding={() => setViewScreen('landing')}
+          />
+        </Suspense>
       </>
     );
   }
@@ -502,15 +550,17 @@ export default function App() {
             )}
 
             {mealFlowState === 'review' && currentMealDraft && (
-              <PortionAdjustmentView
-                meal={currentMealDraft}
-                userProfile={userProfile}
-                onUpdateMeal={(updated) => setCurrentMealDraft(updated)}
-                onConfirmMeal={handleConfirmMeal}
-                onCancel={handleStartNewMeal}
-                onOpenProfileModal={() => setIsProfileModalOpen(true)}
-                recentMeals={savedMeals}
-              />
+              <Suspense fallback={lazyFallback}>
+                <PortionAdjustmentView
+                  meal={currentMealDraft}
+                  userProfile={userProfile}
+                  onUpdateMeal={(updated) => setCurrentMealDraft(updated)}
+                  onConfirmMeal={handleConfirmMeal}
+                  onCancel={handleStartNewMeal}
+                  onOpenProfileModal={() => setIsProfileModalOpen(true)}
+                  recentMeals={savedMeals}
+                />
+              </Suspense>
             )}
 
             {mealFlowState === 'success' && currentMealDraft && (
@@ -525,33 +575,39 @@ export default function App() {
 
         {/* Tab 2: History & Habits */}
         {currentTab === 'history' && (
-          <HistoryView
-            meals={savedMeals}
-            userProfile={userProfile}
-            onSelectMeal={(meal) => {
-              setCurrentMealDraft(meal);
-              setMealFlowState('review');
-              setCurrentTab('app');
-            }}
-            onNewMeal={handleStartNewMeal}
-            onToggleFavorite={handleToggleFavorite}
-            onDeleteMeal={handleDeleteMeal}
-            onClearAllMeals={handleClearAllMeals}
-            onRefreshHistory={handleRefreshHistory}
-            onOpenMedicalReport={() => setIsReportModalOpen(true)}
-            onOpenCGMSync={() => setIsCGMModalOpen(true)}
-            onRecordPostPrandial={(meal) => setPostPrandialMealTarget(meal)}
-            onOpenAutoTitration={() => setIsAutoTitrationOpen(true)}
-            onOpenCloudSync={() => setIsCloudSyncOpen(true)}
-            onQuickSelectMeal={(mealText) => {
-              setCurrentTab('app');
-              handleAnalyzeText(mealText);
-            }}
-          />
+          <Suspense fallback={lazyFallback}>
+            <HistoryView
+              meals={savedMeals}
+              userProfile={userProfile}
+              onSelectMeal={(meal) => {
+                setCurrentMealDraft(meal);
+                setMealFlowState('review');
+                setCurrentTab('app');
+              }}
+              onNewMeal={handleStartNewMeal}
+              onToggleFavorite={handleToggleFavorite}
+              onDeleteMeal={handleDeleteMeal}
+              onClearAllMeals={handleClearAllMeals}
+              onRefreshHistory={handleRefreshHistory}
+              onOpenMedicalReport={() => setIsReportModalOpen(true)}
+              onOpenCGMSync={() => setIsCGMModalOpen(true)}
+              onRecordPostPrandial={(meal) => setPostPrandialMealTarget(meal)}
+              onOpenAutoTitration={() => setIsAutoTitrationOpen(true)}
+              onOpenCloudSync={() => setIsCloudSyncOpen(true)}
+              onQuickSelectMeal={(mealText) => {
+                setCurrentTab('app');
+                handleAnalyzeText(mealText);
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Tab 3: Tunisian Food Database */}
-        {currentTab === 'database' && <FoodDatabaseView />}
+        {currentTab === 'database' && (
+          <Suspense fallback={lazyFallback}>
+            <FoodDatabaseView />
+          </Suspense>
+        )}
 
         {/* Tab 4: Benchmark Dataset — dev-only QA tool, hidden in production */}
         {import.meta.env.DEV && currentTab === 'benchmark' && (
@@ -588,15 +644,19 @@ export default function App() {
       )}
 
       {/* DT1 Therapeutic Profile Modal */}
-      <UserProfileModal
-        consent={consent}
-        onConsentChange={setConsent}
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        onSave={handleSaveProfile}
-        profile={userProfile}
-        currentProfile={userProfile}
-      />
+      {isProfileModalOpen && (
+        <Suspense fallback={null}>
+          <UserProfileModal
+            consent={consent}
+            onConsentChange={setConsent}
+            isOpen
+            onClose={() => setIsProfileModalOpen(false)}
+            onSave={handleSaveProfile}
+            profile={userProfile}
+            currentProfile={userProfile}
+          />
+        </Suspense>
+      )}
 
       {/* Medical Report / Diabetologist Consultation Modal */}
       {isReportModalOpen && (
@@ -624,51 +684,65 @@ export default function App() {
       )}
 
       {/* Auto-Titration Algorithmic Engine Modal */}
-      <AutoTitrationModal
-        isOpen={isAutoTitrationOpen}
-        onClose={() => setIsAutoTitrationOpen(false)}
-        meals={savedMeals}
-        userProfile={userProfile}
-        onApplyRatios={handleApplyTitrationRatios}
-        onApplyNewRatio={(slot, newRatio) => {
-          handleApplyTitrationRatios({
-            ...userProfile,
-            icRatios: {
-              ...userProfile.icRatios,
-              [slot]: newRatio,
-            },
-          });
-        }}
-      />
+      {isAutoTitrationOpen && (
+        <Suspense fallback={null}>
+          <AutoTitrationModal
+            isOpen
+            onClose={() => setIsAutoTitrationOpen(false)}
+            meals={savedMeals}
+            userProfile={userProfile}
+            onApplyRatios={handleApplyTitrationRatios}
+            onApplyNewRatio={(slot, newRatio) => {
+              handleApplyTitrationRatios({
+                ...userProfile,
+                icRatios: {
+                  ...userProfile.icRatios,
+                  [slot]: newRatio,
+                },
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Cloud Synchronization Modal */}
-      <CloudSyncModal
-        isOpen={isCloudSyncOpen}
-        onClose={() => setIsCloudSyncOpen(false)}
-        onSyncComplete={handleRefreshHistory}
-        currentProfile={userProfile}
-        onProfileApplied={(profile) => setUserProfile(profile)}
-      />
+      {isCloudSyncOpen && (
+        <Suspense fallback={null}>
+          <CloudSyncModal
+            isOpen
+            onClose={() => setIsCloudSyncOpen(false)}
+            onSyncComplete={handleRefreshHistory}
+            currentProfile={userProfile}
+            onProfileApplied={(profile) => setUserProfile(profile)}
+          />
+        </Suspense>
+      )}
 
       {/* Post-Prandial H+2 Entry Modal */}
       {postPrandialMealTarget && (
-        <PostPrandialEntryModal
-          isOpen={!!postPrandialMealTarget}
-          onClose={() => setPostPrandialMealTarget(null)}
-          meal={postPrandialMealTarget}
-          userProfile={userProfile}
-          onSave={handleSavePostPrandial}
-          onSavePostPrandial={handleSavePostPrandial}
-        />
+        <Suspense fallback={null}>
+          <PostPrandialEntryModal
+            isOpen
+            onClose={() => setPostPrandialMealTarget(null)}
+            meal={postPrandialMealTarget}
+            userProfile={userProfile}
+            onSave={handleSavePostPrandial}
+            onSavePostPrandial={handleSavePostPrandial}
+          />
+        </Suspense>
       )}
 
       {/* Input Modals */}
-      <PhotoInputModal
-        isOpen={activeInputModal === 'photo'}
-        onClose={() => setActiveInputModal(null)}
-        onAnalyze={handleAnalyzePhoto}
-        isAnalyzing={isAnalyzing}
-      />
+      {activeInputModal === 'photo' && (
+        <Suspense fallback={null}>
+          <PhotoInputModal
+            isOpen
+            onClose={() => setActiveInputModal(null)}
+            onAnalyze={handleAnalyzePhoto}
+            isAnalyzing={isAnalyzing}
+          />
+        </Suspense>
+      )}
 
       <TextInputModal
         isOpen={activeInputModal === 'text'}
@@ -677,12 +751,16 @@ export default function App() {
         isAnalyzing={isAnalyzing}
       />
 
-      <VoiceInputModal
-        isOpen={activeInputModal === 'voice'}
-        onClose={() => setActiveInputModal(null)}
-        onAnalyze={handleAnalyzeVoice}
-        isAnalyzing={isAnalyzing}
-      />
+      {activeInputModal === 'voice' && (
+        <Suspense fallback={null}>
+          <VoiceInputModal
+            isOpen
+            onClose={() => setActiveInputModal(null)}
+            onAnalyze={handleAnalyzeVoice}
+            isAnalyzing={isAnalyzing}
+          />
+        </Suspense>
+      )}
 
       {activeInputModal === 'barcode' && (
         <Suspense fallback={null}>

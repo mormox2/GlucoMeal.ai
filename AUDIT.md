@@ -72,7 +72,7 @@ Autres corrections faites en chemin :
 
 Points restants (mis à jour le 7 décembre 2026) :
 - CAPTCHA Turnstile (remplace App Check) : intégré dans l'application, reste à créer la clé Cloudflare, la déployer (`VITE_TURNSTILE_SITE_KEY`) puis l'activer dans Supabase, dans cet ordre.
-- Limite de débit globale : nécessiterait un stockage partagé (Upstash Redis ou Vercel KV).
+- ~~Limite de débit globale~~ : faite le 7 décembre 2026 (`server/rateLimit.ts`, compteur partagé dans Upstash Redis avec repli en mémoire). Reste à créer la base Upstash et à renseigner `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` dans Vercel.
 - Le consentement est redemandé à tous les utilisateurs existants à la première ouverture.
 - Le dataset d'évaluation reste théorique : pour une vraie mesure de précision, il faut des repas pesés et photographiés.
 - Réglementaire (voir section 6) : analyse de risques, cycle de vie logiciel et statut de dispositif médical restent à traiter avant toute diffusion publique.
