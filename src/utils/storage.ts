@@ -9,6 +9,8 @@ import {
 } from '../types';
 import { queueMealUpsert, queueMealDelete, queueAllMealsDelete, queueProfileUpsert } from './syncQueue';
 
+import { PORTION_BOUNDS_G } from './portion';
+
 const STORAGE_KEYS = {
   MEALS: 'glucomal_meals_history_v1',
   PROFILE: 'glucomal_user_profile_v1',
@@ -176,6 +178,7 @@ export function sanitizeUserProfile(profile?: Partial<UserProfileDT1> | null): U
     icRatios,
     roundingStep: profile.roundingStep === 1 || profile.roundingStep === 0.1 ? profile.roundingStep : 0.5,
     ramadanMode: Boolean(profile.ramadanMode),
+    ratiosConfirmed: profile.ratiosConfirmed === true,
     isHoneymoonPhase: Boolean(profile.isHoneymoonPhase),
     diagnosisDate: typeof profile.diagnosisDate === 'string' ? profile.diagnosisDate : undefined,
     honeymoonNotes: typeof profile.honeymoonNotes === 'string' ? profile.honeymoonNotes : undefined,
@@ -303,6 +306,9 @@ export function computeInsulinOnBoard(
 export interface BolusCalculationOptions {
   insulinOnBoard?: number; // Insuline active (UI), voir computeInsulinOnBoard
   glucoseTrend?: CGMReading['trend']; // Tendance de la lecture CGM utilisée (absente pour une saisie manuelle)
+  unconfirmedPortion?: boolean; // Un poids tapé à la main n'est pas encore validé
+  unverifiedFoods?: string[]; // Aliments dont les glucides ne sont pas connus
+  pendingReview?: boolean; // Analyse de secours pas encore relue par l'utilisateur
 }
 
 /**
@@ -546,6 +552,24 @@ export function calculatePersonalizedBolus(
     blockReason = 'invalid_profile';
     // Le détail des valeurs hors bornes est fourni dans profileIssues
     warnings.push('⛔ Profil thérapeutique hors bornes cliniques : aucune dose calculée. Corrigez votre profil DT1.');
+  } else if (!safeProfile.ratiosConfirmed) {
+    blockReason = 'unconfirmed_profile';
+    warnings.push(
+      '⛔ Vos ratios ne sont pas encore confirmés : aucune dose calculée. Ouvrez votre profil, saisissez les valeurs fixées avec votre médecin et cochez la confirmation.'
+    );
+  } else if (options.unconfirmedPortion) {
+    blockReason = 'unconfirmed_portion';
+    warnings.push(
+      `⛔ Poids en cours de saisie : aucune dose calculée. Terminez la saisie (${PORTION_BOUNDS_G.min} à ${PORTION_BOUNDS_G.max} g).`
+    );
+  } else if (options.unverifiedFoods?.length) {
+    blockReason = 'unverified_carbs';
+    warnings.push(
+      `⛔ Glucides inconnus pour : ${options.unverifiedFoods.join(', ')}. Renseignez-les ou retirez l'aliment : aucune dose calculée.`
+    );
+  } else if (options.pendingReview) {
+    blockReason = 'unreviewed_meal';
+    warnings.push('⛔ Repas à relire : vérifiez les aliments et les portions puis confirmez. Aucune dose calculée.');
   } else if (!carbsAreValid) {
     blockReason = 'invalid_carbs';
     warnings.push('⛔ Quantité de glucides invalide : aucune dose calculée. Vérifiez les aliments du repas.');

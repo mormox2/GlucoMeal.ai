@@ -125,7 +125,7 @@ async function getSessionUser(): Promise<User | null> {
   return session?.user ?? null;
 }
 
-function toCloudProfile(profile: UserProfileDT1, user: User) {
+export function toCloudProfile(profile: UserProfileDT1, user: User) {
   return {
     userId: user.id,
     name: profile.name || (profile.childProfile ? profile.childProfile.childName : 'Patient DT1'),
@@ -136,6 +136,7 @@ function toCloudProfile(profile: UserProfileDT1, user: User) {
     roundingStep: profile.roundingStep,
     ramadanMode: !!profile.ramadanMode,
     maxBolusUnits: profile.maxBolusUnits,
+    ratiosConfirmed: profile.ratiosConfirmed === true,
     insulinActionHours: profile.insulinActionHours,
     accountType: profile.accountType || 'patient',
     childProfile: profile.childProfile || null,

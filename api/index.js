@@ -1412,7 +1412,7 @@ var TUNISIAN_FOOD_DATABASE = [
   // ==========================================
   {
     id: "ind-07",
-    name_fr: "Yaourt aux fruits D\xE9lice Danone (Fraise / P\xEAche)",
+    name_fr: "Yaourt aux fruits D\xE9lice Danone (Fraise, P\xEAche)",
     name_ar: "\u064A\u0627\u063A\u0648\u0631\u062A \u063A\u0644\u0627\u0644 \u062F\u064A\u0644\u064A\u0633 \u062F\u0627\u0646\u0648\u0646",
     name_tn: "Yoghourt D\xE9lice ghalla",
     category: "produits_industriels",
@@ -3080,6 +3080,18 @@ function containsPhrase(haystack, phrase) {
   }
   return ` ${haystack} `.includes(` ${phrase} `);
 }
+var COMPLEMENT_BEFORE = /(?:^| )(?:au|aux|a|de|du|des|d|avec|dans)(?: (?:la|le|les|l))? $/;
+var CONTAINER_BEFORE = /(?:^| )(?:assiette|plat|bol|verre|tasse|tranche|morceau|portion|part|cuisse|semoule|grain)s? (?:de|du|des|d)(?: (?:la|le|les|l))? $/;
+var CONTAINER_START = /^(?:assiette|plat|bol|verre|tasse|tranche|morceau|portion|part)s? (?:de|du|des|d)(?: (?:la|le|les|l))? /;
+function namesTheFood(query, phrase) {
+  if (ARABIC_SCRIPT.test(phrase)) return true;
+  const padded = ` ${query} `;
+  for (let at = padded.indexOf(` ${phrase} `); at >= 0; at = padded.indexOf(` ${phrase} `, at + 1)) {
+    const before = padded.slice(0, at + 1).trimStart();
+    if (CONTAINER_BEFORE.test(before) || !COMPLEMENT_BEFORE.test(before)) return true;
+  }
+  return false;
+}
 function negatedTokens(folded) {
   const tokens = folded.split(" ");
   const negated = /* @__PURE__ */ new Set();
@@ -3140,7 +3152,8 @@ function findFoodMatch(query) {
     if (phrase === q) {
       score = 1e3 + bonus;
       quality = "exact";
-    } else if (containsPhrase(q, phrase)) {
+    } else if (containsPhrase(q, phrase) && namesTheFood(q, phrase) && // Un mot entre parenthèses (« au miel », « blanc », « Sfax ») ne désigne l'aliment qu'en tête du nom
+    (primary || ARABIC_SCRIPT.test(phrase) || q.startsWith(`${phrase} `))) {
       score = 410 + coreLength + bonus;
     } else if (core.length >= 2 && core.every((t) => qTokens.has(t))) {
       score = 400 + coreLength + bonus;
@@ -3153,6 +3166,7 @@ function findFoodMatch(query) {
     }
   }
   if (best) return { item: best.item, quality: best.quality };
+  if (CONTAINER_START.test(q)) return findFoodMatch(q.replace(CONTAINER_START, ""));
   const isSoda = q.includes("\u0642\u0627\u0632\u0648\u0632") || // catches ڤازوزة, قازوزة, غازوزة, ڤازوز, قازوز, غازوز
   ["gazouz", "gazouza", "soda", "coca", "boga", "canette", "fanta"].some((w) => hasWord(q, w)) || q.includes("boisson gazeuse");
   if (isSoda) {
@@ -3720,23 +3734,13 @@ function parseImageDataUrl(image) {
 // server/analysis.ts
 import { Type } from "@google/genai";
 
-// server/mealItems.ts
+// src/utils/portion.ts
 var PORTION_BOUNDS_G = { min: 5, max: 1500 };
-function estimateCarbsFallback(name) {
-  const q = name.toLowerCase();
-  if (/sans sucre|light|z[ée]ro/.test(q)) return 5;
-  if (/^(sucre|sugar|سكر)/.test(q)) return 100;
-  if (/^(miel|عسل)/.test(q)) return 82;
-  if (/(^|[\s'’])(huile|beurre|eau|caf[ée]|th[ée]|thon|poisson|oeufs?|œufs?|omelettes?|fromage)(?=$|[\s,.'’])/.test(q)) return 1;
-  if (q.includes("pain") || q.includes("baguette") || q.includes("tabouna") || q.includes("mlawi")) return 48;
-  if (q.includes("riz") || q.includes("rouz") || q.includes("semoule") || q.includes("couscous")) return 28;
-  if (q.includes("p\xE2te") || q.includes("pate") || q.includes("makrouna") || q.includes("nwasser")) return 24;
-  if (q.includes("pomme de terre") || q.includes("frite") || q.includes("batata")) return 22;
-  if (q.includes("pois chiche") || q.includes("lentille") || q.includes("f\xE8ve") || q.includes("loubia")) return 18;
-  if (q.includes("viande") || q.includes("poulet") || q.includes("poisson") || q.includes("agneau") || q.includes("\u0153uf")) return 1;
-  if (q.includes("sauce") || q.includes("tomate") || q.includes("l\xE9gume") || q.includes("ojja")) return 5;
-  if (q.includes("sucre") || q.includes("gateau") || q.includes("makroudh") || q.includes("baklawa")) return 60;
-  return 15;
+
+// server/mealItems.ts
+var NEGLIGIBLE_CARBS_HEAD = /^(omelettes?|oeufs?|œufs?|thon|poisson|viande|poulet|agneau|huile|beurre|eau)(?=$|[\s,.'’])/i;
+function suggestCarbsPer100g(name) {
+  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) ? 1 : 0;
 }
 function normalizeConfidence(value, fallback) {
   return value === "high" || value === "medium" || value === "low" ? value : fallback;
@@ -3753,7 +3757,7 @@ function componentToItem(comp, idx, defaultConfidence) {
     weight = Math.min(PORTION_BOUNDS_G.max, Math.max(PORTION_BOUNDS_G.min, weight));
     outOfBounds = true;
   }
-  const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : estimateCarbsFallback(name);
+  const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   const confidence = isApproximate || outOfBounds ? "low" : normalizeConfidence(comp.confidence, defaultConfidence);
   return {
     id: `item-${idx + 1}`,
@@ -3768,6 +3772,7 @@ function componentToItem(comp, idx, defaultConfidence) {
     confidence,
     original_ai_weight_g: weight,
     is_corrected: false,
+    needs_carb_check: matchedFood ? void 0 : true,
     notes: outOfBounds ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : void 0
   };
 }
@@ -4020,13 +4025,42 @@ var TABOUNA = { words: ["tabouna"], arabic: ["\u0637\u0627\u0628\u0648\u0646"] }
 var LABLABI = { words: ["lablabi"], arabic: ["\u0644\u0628\u0644\u0627\u0628\u064A"] };
 var OJJA = { words: ["ojja"], arabic: ["\u0639\u062C\u0629"] };
 var PASTA = { words: ["makrouna", "pates", "pate", "spaghetti"], arabic: ["\u0645\u0642\u0631\u0648\u0646"] };
-var BRIK = { words: ["brik", "brika"], arabic: ["\u0628\u0631\u064A\u0643"] };
+var BRIK = { words: ["brik", "briks", "brika"], arabic: ["\u0628\u0631\u064A\u0643"] };
 var ORANGE_JUICE = { phrases: ["jus d orange", "jus orange"], arabic: ["\u0639\u0635\u064A\u0631 \u0628\u0631\u062A\u0642\u0627\u0644"] };
 var ORANGE = { words: ["orange", "oranges"], arabic: ["\u0628\u0631\u062A\u0642\u0627\u0644"] };
 var APPLE = { words: ["pomme", "pommes"], arabic: ["\u062A\u0641\u0627\u062D"] };
 var DATES = { words: ["datte", "dattes", "tmar"], arabic: ["\u062A\u0645\u0631"] };
+var NEGATION = /(?<= )(?:sans|ni|pas de|pas d|بدون|بلا|من غير) (?:(?:de|d|du|des|la|le|les|l) )?(pommes? de terre|(?:pain|khobz|خبز)(?: (?:tabouna|طابونة))?|(?!sucre |سكر )\S+)(?= )/g;
+var FILLER = new Set(
+  "un une des de du la le les l d et avec a au aux en j ai je mange manger mang\xE9 bu boire pris prendre puis aussi mon ma mes pour ce cette midi soir matin dejeuner diner repas petit petite grand grande moyen moyenne assiette plat bol verre canette bouteille tasse portion part morceau morceaux tranche tranches bout bouts sauce rouge complet sucre sans pas ni peu beaucoup \u0648 \u0635\u062D\u0646 \u0643\u0627\u0633 \u0637\u0627\u0633\u0629 \u0642\u0637\u0639\u0629 \u0637\u0631\u0641 \u0643\u0644\u064A\u062A \u0634\u0631\u0628\u062A \u0645\u0639 \u0645\u062A\u0627\u0639 \u0635\u063A\u064A\u0631 \u0635\u063A\u064A\u0631\u0629 \u0643\u0628\u064A\u0631 \u0643\u0628\u064A\u0631\u0629 \u0641\u064A \u0627\u0644\u063A\u062F\u0627\u0621 \u0627\u0644\u0639\u0634\u0627 \u0633\u0643\u0631".split(" ").map((word) => fold(word))
+);
+function leftovers(q, consumed) {
+  let rest = ` ${q.replace(/[.,](?!\d)/g, " ").replace(/\s+/g, " ")} `;
+  const latin = consumed.flatMap((m) => [...m.phrases || [], ...m.words || []]).sort((a, b) => b.length - a.length);
+  for (const term of latin) rest = rest.split(` ${term} `).join(" ");
+  const roots = consumed.flatMap((m) => m.arabic || []);
+  const tokens = rest.split(" ").filter((t) => t && !roots.some((root) => t.includes(root)) && !FILLER.has(t));
+  return {
+    unknown: tokens.filter((t) => !/\d/.test(t)),
+    numbers: tokens.filter((t) => /\d/.test(t))
+  };
+}
+var NUMBER_WORDS = new Set(
+  ["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "double", "demi", "moitie", "\u0632\u0648\u0632", "\u062B\u0644\u0627\u062B\u0629", "\u0646\u0635\u0641"].map((w) => fold(w))
+);
 function parseTextLocally(input) {
-  const q = fold(input);
+  const original = fold(input).replace(/[.,](?!\d)/g, " ").replace(/\s+/g, " ").trim();
+  const negated = [];
+  const q = ` ${original} `.replace(NEGATION, (_match, food) => {
+    negated.push(food);
+    return "";
+  }).replace(/\s+/g, " ").trim();
+  const consumed = [];
+  const has = (matcher) => {
+    const found = matches(q, matcher);
+    if (found) consumed.push(matcher);
+    return found;
+  };
   const items = [];
   const notes = [];
   const add = (weight, food, nameOverride) => {
@@ -4045,43 +4079,62 @@ function parseTextLocally(input) {
       is_corrected: false
     });
   };
-  if (matches(q, SODA)) {
-    const isLight = matches(q, SODA_LIGHT);
-    const volume = extractDrinkVolumeMl(q) ?? (matches(q, BIG) ? 500 : matches(q, GLASS) ? 200 : 250);
+  if (has(SODA)) {
+    const isLight = has(SODA_LIGHT);
+    const volume = extractDrinkVolumeMl(q) ?? (has(BIG) ? 500 : has(GLASS) ? 200 : 250);
     add(volume, dbItem(isLight ? "div-08" : "div-07"), {
       fr: isLight ? `Boisson gazeuse sans sucre (${volume} ml)` : `Boisson gazeuse sucr\xE9e (${volume} ml)`,
       ar: isLight ? "\u06A4\u0627\u0632\u0648\u0632\u0629 \u0644\u0627\u064A\u062A / \u0628\u062F\u0648\u0646 \u0633\u0643\u0631" : "\u06A4\u0627\u0632\u0648\u0632\u0629"
     });
   }
-  if (matches(q, COUSCOUS)) add(220, dbItem("fec-07"));
-  const hasChicken = matches(q, CHICKEN);
+  if (has(COUSCOUS)) add(220, dbItem("fec-07"));
+  const hasChicken = has(CHICKEN);
   if (hasChicken) add(120, dbItem("div-16"));
-  if (matches(q, VEGETABLES)) add(100, dbItem("div-17"));
-  if (!hasChicken && matches(q, LAMB)) add(120, dbItem("viande-agneau-couscous"));
-  if (matches(q, FRIES)) add(150, dbItem("fec-11"));
-  else if (matches(q, POTATO)) add(150, dbItem("fec-10"));
-  const hasLablabi = matches(q, LABLABI);
-  if (matches(q, BREAD)) {
+  if (has(VEGETABLES)) add(100, dbItem("div-17"));
+  if (!hasChicken && has(LAMB)) add(120, dbItem("viande-agneau-couscous"));
+  if (hasChicken) consumed.push({ words: ["viande"], arabic: ["\u0644\u062D\u0645"] });
+  if (has(FRIES)) add(150, dbItem("fec-11"));
+  else if (has(POTATO)) add(150, dbItem("fec-10"));
+  const hasLablabi = has(LABLABI);
+  if (has(BREAD)) {
     const countMatch = q.match(/(\d+)\s?(tranche|tranches|morceau|morceaux|bout|bouts)(?=\s|$)/);
+    const isTabouna = has(TABOUNA);
     if (hasLablabi && !countMatch) {
       notes.push("Pain du lablabi d\xE9j\xE0 inclus dans le plat.");
     } else {
       const count = countMatch ? Math.min(10, parseInt(countMatch[1], 10)) : 2;
-      add(count * 35, dbItem(matches(q, TABOUNA) ? "fec-04" : "fec-01"));
+      if (countMatch) consumed.push({ words: [countMatch[1], countMatch[0]] });
+      add(count * 35, dbItem(isTabouna ? "fec-04" : "fec-01"));
     }
   }
   if (hasLablabi) add(350, dbItem("plat-03"));
-  if (matches(q, OJJA)) add(220, dbItem("plat-04"));
-  if (matches(q, PASTA)) add(270, dbItem("plat-07"));
-  if (matches(q, BRIK)) add(80, dbItem("plat-12"));
-  if (matches(q, ORANGE_JUICE)) add(250, dbItem("ind-14"));
-  else if (matches(q, ORANGE)) add(150, dbItem("div-02"));
+  if (has(OJJA)) add(220, dbItem("plat-04"));
+  if (has(PASTA)) add(270, dbItem("plat-07"));
+  if (has(BRIK)) add(80, dbItem("plat-12"));
+  if (has(ORANGE_JUICE)) add(250, dbItem("ind-14"));
+  else if (has(ORANGE)) add(150, dbItem("div-02"));
   if (matches(q, APPLE) && !matches(q, POTATO)) {
+    consumed.push(APPLE);
     add(140, { name_fr: "Pomme", name_ar: "\u062A\u0641\u0627\u062D", category: "fruits_legumes", carbs_per_100g: 12 });
   }
-  if (matches(q, DATES)) add(35, dbItem("div-01"), { fr: "Dattes Deglet Nour (3 dattes)", ar: "\u062F\u0642\u0644\u0629 \u0627\u0644\u0646\u0648\u0631 (3 \u062A\u0645\u0631\u0627\u062A)" });
+  if (has(DATES)) add(35, dbItem("div-01"), { fr: "Dattes Deglet Nour (3 dattes)", ar: "\u062F\u0642\u0644\u0629 \u0627\u0644\u0646\u0648\u0631 (3 \u062A\u0645\u0631\u0627\u062A)" });
   if (items.length === 0) return null;
+  const volumeText = q.match(/(\d+(?:[.,]\d+)?)\s?(ml|cl|l)(?=\s|$)/);
+  if (volumeText && extractDrinkVolumeMl(q) && matches(q, SODA)) {
+    consumed.push({ words: [volumeText[0], volumeText[1], volumeText[2]] });
+  }
+  const { unknown, numbers } = leftovers(q, consumed);
+  const quantities = [...numbers, ...unknown.filter((t) => NUMBER_WORDS.has(t))];
+  const unknownWords = unknown.filter((t) => !NUMBER_WORDS.has(t));
+  const reviewWarnings = ["Analyse IA indisponible : portions standard, v\xE9rifiez chaque aliment et son poids."];
+  if (unknownWords.length) reviewWarnings.push(`Non reconnu, \xE0 ajouter \xE0 la main si c\u2019est un aliment : ${unknownWords.join(", ")}.`);
+  if (quantities.length) reviewWarnings.push(`Quantit\xE9 non prise en compte : ${quantities.join(", ")}. Corrigez le poids.`);
+  if (negated.length) reviewWarnings.push(`Non compt\xE9, comme demand\xE9 : ${negated.join(", ")}.`);
+  if (hasLablabi && negated.some((food) => /pain|khobz|خبز/.test(food))) {
+    reviewWarnings.push("Le lablabi standard contient du pain : ajustez son poids ou ses glucides.");
+  }
   return {
+    review_warnings: reviewWarnings,
     meal_name: input.slice(0, 60),
     items,
     total_carbs: items.reduce((sum, item) => sum + item.calculated_carbs, 0),

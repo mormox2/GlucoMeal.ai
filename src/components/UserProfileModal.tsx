@@ -1048,6 +1048,22 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </ul>
             </div>
           )}
+          {/* Aucune dose n'est calculée sans cette confirmation */}
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 cursor-pointer">
+            <input
+              type="checkbox"
+              id="confirm-ratios"
+              checked={formData.ratiosConfirmed === true}
+              onChange={(e) => setFormData({ ...formData, ratiosConfirmed: e.target.checked })}
+              className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0"
+            />
+            <span className="font-bold leading-relaxed">
+              {language === 'ar'
+                ? 'أؤكد أن المعاملات والحساسية والهدف هي التي حددتها مع طبيبي. بدون هذا التأكيد لا يتم حساب أي جرعة.'
+                : 'Je confirme que ces ratios, cette sensibilité et cette cible sont ceux fixés avec mon médecin. Sans cette confirmation, aucune dose n’est calculée.'}
+            </span>
+          </label>
+
           {/* Action Buttons */}
           <div className="flex items-center justify-between pt-2 border-t border-slate-100">
             <button

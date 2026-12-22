@@ -1347,7 +1347,7 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
   // ==========================================
   {
     id: 'ind-07',
-    name_fr: 'Yaourt aux fruits Délice Danone (Fraise / Pêche)',
+    name_fr: 'Yaourt aux fruits Délice Danone (Fraise, Pêche)',
     name_ar: 'ياغورت غلال ديليس دانون',
     name_tn: 'Yoghourt Délice ghalla',
     category: 'produits_industriels',
@@ -2908,6 +2908,24 @@ function containsPhrase(haystack: string, phrase: string): boolean {
   return ` ${haystack} `.includes(` ${phrase} `);
 }
 
+// « Jus de fraise », « pizza au thon » : précédée de ces mots, l'expression n'est qu'une garniture
+const COMPLEMENT_BEFORE = /(?:^| )(?:au|aux|a|de|du|des|d|avec|dans)(?: (?:la|le|les|l))? $/;
+// … sauf après un contenant ou une partie : « assiette de couscous », « cuisse de poulet »
+const CONTAINER_BEFORE =
+  /(?:^| )(?:assiette|plat|bol|verre|tasse|tranche|morceau|portion|part|cuisse|semoule|grain)s? (?:de|du|des|d)(?: (?:la|le|les|l))? $/;
+const CONTAINER_START = /^(?:assiette|plat|bol|verre|tasse|tranche|morceau|portion|part)s? (?:de|du|des|d)(?: (?:la|le|les|l))? /;
+
+/** Vrai si l'expression désigne l'aliment lui-même quelque part dans la requête latine. */
+function namesTheFood(query: string, phrase: string): boolean {
+  if (ARABIC_SCRIPT.test(phrase)) return true;
+  const padded = ` ${query} `;
+  for (let at = padded.indexOf(` ${phrase} `); at >= 0; at = padded.indexOf(` ${phrase} `, at + 1)) {
+    const before = padded.slice(0, at + 1).trimStart();
+    if (CONTAINER_BEFORE.test(before) || !COMPLEMENT_BEFORE.test(before)) return true;
+  }
+  return false;
+}
+
 function negatedTokens(folded: string): Set<string> {
   const tokens = folded.split(' ');
   const negated = new Set<string>();
@@ -3018,7 +3036,12 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
     if (phrase === q) {
       score = 1000 + bonus;
       quality = 'exact';
-    } else if (containsPhrase(q, phrase)) {
+    } else if (
+      containsPhrase(q, phrase) &&
+      namesTheFood(q, phrase) &&
+      // Un mot entre parenthèses (« au miel », « blanc », « Sfax ») ne désigne l'aliment qu'en tête du nom
+      (primary || ARABIC_SCRIPT.test(phrase) || q.startsWith(`${phrase} `))
+    ) {
       score = 410 + coreLength + bonus;
     } else if (core.length >= 2 && core.every((t) => qTokens.has(t))) {
       score = 400 + coreLength + bonus;
@@ -3032,6 +3055,9 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
     }
   }
   if (best) return { item: best.item, quality: best.quality };
+
+  // « Tranche de pain » : reconnaître l'aliment sans son contenant
+  if (CONTAINER_START.test(q)) return findFoodMatch(q.replace(CONTAINER_START, ''));
 
   // Règles de repli pour les boissons gazeuses (sucre rapide, crucial pour le bolus)
   const isSoda =

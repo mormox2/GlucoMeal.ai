@@ -46,6 +46,7 @@ export interface MealComponentItem {
   is_corrected: boolean;
   notes?: string;
   glycemic_index?: number;
+  needs_carb_check?: boolean; // Aliment absent de la base : glucides à renseigner avant toute dose
 }
 
 export interface HabitReference {
@@ -93,7 +94,15 @@ export interface CalculatedBolusSummary {
   profileIssues?: ProfileValidationIssue[]; // Paramètres thérapeutiques hors bornes cliniques
 }
 
-export type BolusBlockReason = 'invalid_profile' | 'invalid_carbs' | 'invalid_glucose' | 'hypoglycemia';
+export type BolusBlockReason =
+  | 'invalid_profile'
+  | 'unconfirmed_profile'
+  | 'unconfirmed_portion'
+  | 'unverified_carbs'
+  | 'unreviewed_meal'
+  | 'invalid_carbs'
+  | 'invalid_glucose'
+  | 'hypoglycemia';
 
 export interface ProfileValidationIssue {
   field: 'targetGlucose' | 'isf' | 'icRatio' | 'maxBolusUnits' | 'insulinActionHours';
@@ -218,6 +227,7 @@ export interface UserProfileDT1 {
   ramadanMode?: boolean;
   activeReminderH2?: ActiveReminderH2 | null;
   isHoneymoonPhase?: boolean; // Phase de lune de miel (rémission clinique partielle du DT1)
+  ratiosConfirmed?: boolean; // Ratios, ISF et cible confirmés par l'utilisateur ; sans cela aucune dose
   maxBolusUnits?: number; // Plafond de bolus réglé avec le soignant (sinon : 20 UI adulte, 10 UI enfant)
   insulinActionHours?: number; // Durée d'action de l'insuline rapide pour le calcul de l'insuline active (2 à 8 h, défaut 4 h)
   diagnosisDate?: string; // Date de découverte du DT1 (ex: '2026-01')
@@ -236,6 +246,7 @@ export interface AnalyzedMeal {
   raw_input?: string;
   items: MealComponentItem[];
   total_carbs: number; // strictly integer approximation (≈ 87 g)
+  review_warnings?: string[]; // Points à relire avant toute dose ; effacés une fois confirmés
   overall_confidence: ConfidenceLevel;
   confidence_score: number; // 0 to 100%
   habit_match?: HabitReference;
