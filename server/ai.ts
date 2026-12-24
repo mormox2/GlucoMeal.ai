@@ -46,7 +46,7 @@ export function toJsonSchema(schema: any, nullable = false): Record<string, unkn
   if (baseType === 'array') {
     return { type, items: toJsonSchema(schema.items) };
   }
-  return { type };
+  return schema.enum ? { type, enum: schema.enum } : { type };
 }
 
 /**

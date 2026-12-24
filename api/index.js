@@ -3101,6 +3101,12 @@ function negatedTokens(folded) {
   return negated;
 }
 var matchCandidatesCache = null;
+var COOKED_IN = /\s(?:cuite?|mijotée?)\s+(?:dans|au)\s/i;
+var COOKED_IN_DERJA = /\sfel\s/i;
+function nameVariants(head) {
+  const [first, ...others] = head.split("/");
+  return COOKED_IN.test(first) || COOKED_IN_DERJA.test(first) ? [first] : [first, ...others];
+}
 function getMatchCandidates() {
   if (matchCandidatesCache) return matchCandidatesCache;
   const candidates = [];
@@ -3115,8 +3121,8 @@ function getMatchCandidates() {
     for (const source of sources) {
       if (!source) continue;
       const head = source.split("(")[0];
-      [source, head, ...head.split("/")].forEach((variant) => addPhrase(variant, true));
-      const parenthetical = source.match(/\(([^)]*)\)/g) || [];
+      [source, head, ...nameVariants(head)].forEach((variant) => addPhrase(variant, true));
+      const parenthetical = (COOKED_IN.test(head) ? "" : source).match(/\(([^)]*)\)/g) || [];
       parenthetical.forEach((group) => group.slice(1, -1).split("/").forEach((variant) => addPhrase(variant, false)));
     }
     for (const [phrase, primary] of phrases) {
@@ -3570,6 +3576,8 @@ function getGeminiFallbackModel() {
 function getGeminiTimeoutMs() {
   return Number(process.env.GEMINI_TIMEOUT_MS) || 25e3;
 }
+var RETRY_OPTIONS = { attempts: 3, initialDelay: 1, maxDelay: 4, httpStatusCodes: [408, 500, 502, 503, 504] };
+var SEED = 42;
 var aiClient = null;
 function getGeminiClient() {
   if (!aiClient && process.env.GEMINI_API_KEY) {
@@ -3590,6 +3598,10 @@ async function callGemini(ai, input, responseSchema, systemInstruction) {
           responseMimeType: "application/json",
           responseSchema,
           systemInstruction,
+          // Graine fixe : la même description donne la même réponse, au mieux (sans garantie du service).
+          // Pas de température : les modèles Gemini 3 l'ignorent et Google déconseille de la fixer.
+          seed: SEED,
+          httpOptions: { retryOptions: RETRY_OPTIONS },
           abortSignal: AbortSignal.timeout(getGeminiTimeoutMs())
         }
       });
@@ -3700,7 +3712,7 @@ function toJsonSchema(schema, nullable = false) {
   if (baseType === "array") {
     return { type, items: toJsonSchema(schema.items) };
   }
-  return { type };
+  return schema.enum ? { type, enum: schema.enum } : { type };
 }
 async function generateJson(providers, input, responseSchema, systemInstruction) {
   let lastError = new Error("Aucun fournisseur d\u2019IA configur\xE9.");
@@ -3737,6 +3749,93 @@ import { Type } from "@google/genai";
 // src/utils/portion.ts
 var PORTION_BOUNDS_G = { min: 5, max: 1500 };
 
+// server/standardPortions.ts
+function fold(input) {
+  return normalizeCulinaryTerm(input).replace(/œ/g, "oe").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}.,]+/gu, " ").replace(/\s+/g, " ").trim();
+}
+var DESCRIPTION_PORTIONS_G = {
+  "fec-07": 220,
+  // semoule de couscous
+  "fec-11": 150,
+  // frites
+  "plat-03": 350,
+  // lablabi
+  "plat-07": 270,
+  // makrouna en sauce
+  "plat-12": 80,
+  // brik
+  "div-16": 120,
+  // poulet mijoté
+  "div-17": 100,
+  // légumes de couscous
+  "viande-agneau-couscous": 120,
+  "ind-14": 250
+  // jus d'orange
+};
+function standardPortionG(food) {
+  return DESCRIPTION_PORTIONS_G[food.id] ?? food.default_portion_g;
+}
+var wordSet = (words2) => new Set(words2.split(/\s+/).filter(Boolean).map(fold));
+var QUANTITY_WORDS = wordSet(`
+  deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize
+  vingt trente dizaine douzaine quinzaine vingtaine paire demi demie moitie tiers
+  quart double triple petit petite petits petites grand grande grands grandes gros grosse grosses mini maxi xl xxl
+  enorme enormes geant geante peu beaucoup trop plein pleine plusieurs quelques
+  kg kilo kilos gramme grammes litre litres cl ml bouteille bouteilles verre verres canette canettes tasse tasses
+  bol bols cuillere cuilleres cuiller cuillers louche louches poignee poignees pincee pincees tranche tranches
+  morceau morceaux bout bouts part parts piece pieces boule boules sachet sachets paquet paquets boite boites
+  pot pots assiettes plats portions
+  zouz jouz noss barcha chwaya kbir kbira sghir sghira tarf
+  \u0632\u0648\u0632 \u062C\u0648\u0632 \u062B\u0644\u0627\u062B\u0629 \u062B\u0644\u0627\u062B \u062A\u0644\u0627\u062B\u0629 \u0627\u0631\u0628\u0639\u0629 \u0627\u0631\u0628\u0639 \u062E\u0645\u0633\u0629 \u062E\u0645\u0633 \u0633\u062A\u0629 \u0633\u0628\u0639\u0629 \u062B\u0645\u0627\u0646\u064A\u0629 \u062A\u0633\u0639\u0629 \u0639\u0634\u0631\u0629 \u0646\u0635\u0641 \u0646\u0635 \u0631\u0628\u0639 \u062B\u0644\u062B \u0636\u0639\u0641 \u062F\u0648\u0628\u0644
+  \u0634\u0648\u064A\u0629 \u0628\u0631\u0634\u0629 \u0642\u0644\u064A\u0644 \u0643\u062B\u064A\u0631 \u0643\u0628\u064A\u0631 \u0643\u0628\u064A\u0631\u0629 \u0635\u063A\u064A\u0631 \u0635\u063A\u064A\u0631\u0629 \u0643\u0627\u0633 \u0643\u064A\u0633\u0627\u0646 \u0637\u0627\u0633\u0629 \u0642\u0637\u0639\u0629 \u0642\u0637\u0639 \u0637\u0631\u0641 \u0627\u0637\u0631\u0627\u0641 \u0643\u0639\u0628\u0629 \u0643\u0639\u0628\u0627\u062A \u0645\u063A\u0631\u0641\u0629 \u0645\u063A\u0627\u0631\u0641
+  \u0645\u0644\u0639\u0642\u0629 \u0645\u0644\u0627\u0639\u0642 \u062F\u0628\u0648\u0632\u0629 \u062D\u0643\u0629 \u0643\u064A\u0644\u0648 \u0644\u062A\u0631 \u063A\u0631\u0627\u0645 \u0635\u062D\u0648\u0646
+`);
+var NOT_A_QUANTITY = /(?<= )(?:petits? (?:dejeuners?|pois|beurres?|suisses?)|grands? (?:meres?|peres?))(?= )/g;
+var ARABIC_DUAL = /^\p{L}{3,}ين$/u;
+var NOT_A_DUAL = wordSet("\u0633\u0631\u062F\u064A\u0646 \u0628\u0631\u0648\u062A\u064A\u0646");
+function asQuantity(word) {
+  if (/\p{N}/u.test(word) || QUANTITY_WORDS.has(word)) return word;
+  const bare = word.replace(/^(?:[وبل]?ال|[وبل])/, "");
+  if (bare !== word && QUANTITY_WORDS.has(bare)) return bare;
+  return ARABIC_DUAL.test(word) && !NOT_A_DUAL.has(word) && !NOT_A_DUAL.has(bare) ? word : void 0;
+}
+function words(text) {
+  return ` ${fold(text).replace(/[.,](?!\p{N})/gu, " ").replace(/\s+/g, " ")} `.replace(NOT_A_QUANTITY, "").split(" ").filter(Boolean);
+}
+function quantityGroups(text) {
+  const groups = [];
+  let previousIsQuantity = false;
+  for (const word of words(text)) {
+    const quantity = asQuantity(word);
+    if (quantity && previousIsQuantity) groups[groups.length - 1].push(quantity);
+    else if (quantity) groups.push([quantity]);
+    previousIsQuantity = Boolean(quantity);
+  }
+  return groups;
+}
+var NEUTRAL_WORDS = wordSet(`
+  un une des du de la le les l d au aux avec et plat assiette portion normal normale moyen moyenne standard
+  \u0635\u062D\u0646 \u0648\u0627\u062D\u062F \u0648\u0627\u062D\u062F\u0629 \u0645\u062A\u0627\u0639 \u0645\u0646
+`);
+function hasOnlyNeutralWords(quantityText, foodNames = "") {
+  const names = new Set(words(foodNames));
+  return words(quantityText).every((word) => !asQuantity(word) && (NEUTRAL_WORDS.has(word) || names.has(word)));
+}
+function unclaimedQuantities(description, quantityTexts) {
+  const claims = quantityTexts.flatMap(quantityGroups);
+  const overlap = (group, claim) => group.filter((quantity) => claim.includes(quantity)).length;
+  const groups = quantityGroups(description);
+  const pending = new Set(groups);
+  const pairs = groups.flatMap((group) => claims.map((claim) => ({ group, claim, score: overlap(group, claim) }))).filter((pair) => pair.score > 0).sort((a, b) => b.score - a.score);
+  const used = /* @__PURE__ */ new Set();
+  for (const { group, claim } of pairs) {
+    if (!pending.has(group) || used.has(claim)) continue;
+    pending.delete(group);
+    used.add(claim);
+  }
+  return groups.filter((group) => pending.has(group)).map((group) => group.join(" "));
+}
+
 // server/mealItems.ts
 var NEGLIGIBLE_CARBS_HEAD = /^(omelettes?|oeufs?|œufs?|thon|poisson|viande|poulet|agneau|huile|beurre|eau)(?=$|[\s,.'’])/i;
 function suggestCarbsPer100g(name) {
@@ -3745,12 +3844,13 @@ function suggestCarbsPer100g(name) {
 function normalizeConfidence(value, fallback) {
   return value === "high" || value === "medium" || value === "low" ? value : fallback;
 }
-function componentToItem(comp, idx, defaultConfidence) {
+function componentToItem(comp, idx, defaultConfidence, useStandardPortion = false) {
   const name = (comp.name_fr || comp.name_ar || "Aliment").toString().slice(0, 120);
   const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : void 0);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === "prefix";
-  const rawWeight = Number(comp.estimated_weight_g);
+  const isStandard = useStandardPortion && Boolean(matchedFood);
+  const rawWeight = isStandard ? standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -3758,7 +3858,8 @@ function componentToItem(comp, idx, defaultConfidence) {
     outOfBounds = true;
   }
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
-  const confidence = isApproximate || outOfBounds ? "low" : normalizeConfidence(comp.confidence, defaultConfidence);
+  let confidence = isApproximate || outOfBounds ? "low" : normalizeConfidence(comp.confidence, defaultConfidence);
+  if (isStandard && confidence === "high") confidence = "medium";
   return {
     id: `item-${idx + 1}`,
     food_id: matchedFood?.id,
@@ -3773,7 +3874,7 @@ function componentToItem(comp, idx, defaultConfidence) {
     original_ai_weight_g: weight,
     is_corrected: false,
     needs_carb_check: matchedFood ? void 0 : true,
-    notes: outOfBounds ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : void 0
+    notes: outOfBounds ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : isStandard ? "Quantit\xE9 non indiqu\xE9e : portion standard, \xE0 ajuster \xE0 votre assiette." : void 0
   };
 }
 function totalCarbs(items) {
@@ -3793,17 +3894,27 @@ var AnalysisFailure = class extends Error {
   }
 };
 var MAX_MEAL_TEXT_LENGTH = 500;
+var COMPONENT_PROPERTIES = {
+  name_fr: { type: Type.STRING },
+  name_ar: { type: Type.STRING },
+  estimated_weight_g: { type: Type.NUMBER },
+  // Valeurs imposées : « moyenne » ou « élevée » seraient illisibles pour l'application
+  confidence: { type: Type.STRING, format: "enum", enum: ["high", "medium", "low"] }
+};
 var COMPONENTS_SCHEMA = {
   type: Type.ARRAY,
   items: {
     type: Type.OBJECT,
-    properties: {
-      name_fr: { type: Type.STRING },
-      name_ar: { type: Type.STRING },
-      estimated_weight_g: { type: Type.NUMBER },
-      confidence: { type: Type.STRING }
-    },
+    properties: COMPONENT_PROPERTIES,
     required: ["name_fr", "estimated_weight_g", "confidence"]
+  }
+};
+var TEXT_COMPONENTS_SCHEMA = {
+  type: Type.ARRAY,
+  items: {
+    type: Type.OBJECT,
+    properties: { ...COMPONENT_PROPERTIES, quantity_text: { type: Type.STRING } },
+    required: ["name_fr", "estimated_weight_g", "confidence", "quantity_text"]
   }
 };
 var PHOTO_SYSTEM_INSTRUCTION = `Tu es le moteur de reconnaissance culinaire de GlucoMeal AI, une aide au comptage des glucides pour des personnes diab\xE9tiques de type 1, calibr\xE9 pour la cuisine tunisienne, maghr\xE9bine et m\xE9diterran\xE9enne.
@@ -3823,7 +3934,12 @@ R\xE8gles de d\xE9composition :
 2. \xAB \u0644\u062D\u0645 \u062F\u062C\u0627\u062C\u0629 \xBB / \xAB \u062F\u062C\u0627\u062C \xBB / poulet = morceau de poulet mijot\xE9 (120 g).
 3. \xAB \u062E\u0636\u0631\u0629 \xBB / l\xE9gumes = l\xE9gumes mijot\xE9s de couscous (100 g).
 4. \xAB \u0643\u0633\u0643\u0633\u064A \xBB / couscous = semoule de couscous cuite vapeur (220 g).
-5. Un plat compos\xE9 est d\xE9compos\xE9 en ses \xE9l\xE9ments (ex : \xAB \u0635\u062D\u0646 \u0643\u0633\u0643\u0633\u064A \u0628\u0627\u0644\u062E\u0636\u0631\u0629 \u0648 \u0644\u062D\u0645 \u062F\u062C\u0627\u062C\u0629 \u0648 \u06A4\u0627\u0632\u0648\u0632\u0629 \u0635\u063A\u064A\u0631\u0629 \xBB = couscous 220 g, l\xE9gumes de couscous 100 g, poulet mijot\xE9 120 g, boisson gazeuse sucr\xE9e 250 g).
+5. Un plat compos\xE9 est d\xE9compos\xE9 en ses \xE9l\xE9ments (ex : \xAB \u0635\u062D\u0646 \u0643\u0633\u0643\u0633\u064A \u0628\u0627\u0644\u062E\u0636\u0631\u0629 \u0648 \u0644\u062D\u0645 \u062F\u062C\u0627\u062C\u0629 \u0648 \u06A4\u0627\u0632\u0648\u0632\u0629 \u0635\u063A\u064A\u0631\u0629 \xBB = couscous 220 g, l\xE9gumes de couscous 100 g, poulet mijot\xE9 120 g, boisson gazeuse sucr\xE9e 250 g). \xAB Couscous agneau \xBB = semoule de couscous et viande d'agneau : deux composants, jamais un seul.
+6. N'ajoute aucun aliment que la description ne nomme pas (pas de l\xE9gumes si elle n'en cite pas).
+Pour chaque composant :
+- name_fr : garde le nom du plat employ\xE9 dans la description (\xAB makrouna \xBB, \xAB lablabi \xBB, \xAB brik \xBB), sans pr\xE9cision ajout\xE9e.
+- quantity_text : les mots de la description qui donnent sa quantit\xE9, sa taille ou son unit\xE9, recopi\xE9s \xE0 l'identique (\xAB deux morceaux \xBB, \xAB 150 g \xBB, \xAB un verre \xBB, \xAB \u0635\u063A\u064A\u0631\u0629 \xBB) ; cha\xEEne vide si aucune quantit\xE9 n'est indiqu\xE9e. Ne d\xE9duis et ne traduis rien. Chaque quantit\xE9 de la description doit \xEAtre recopi\xE9e pour l'aliment qu'elle concerne.
+- confidence : 'high', 'medium' ou 'low'.
 Si la description ne contient aucun aliment, renvoie une liste de composants vide.
 R\xE9ponds uniquement en JSON conforme au sch\xE9ma.`;
 var LABEL_SYSTEM_INSTRUCTION = `Tu lis des \xE9tiquettes nutritionnelles de produits alimentaires pour GlucoMeal AI.
@@ -3837,8 +3953,8 @@ function requireImage(image) {
   }
   return parsed;
 }
-function buildAnalysis(components, defaultConfidence, emptyMessage) {
-  const items = (Array.isArray(components) ? components : []).slice(0, 20).map((c, idx) => componentToItem(c, idx, defaultConfidence));
+function buildAnalysis(components, toItem, emptyMessage) {
+  const items = (Array.isArray(components) ? components : []).slice(0, 20).map(toItem);
   if (items.length === 0) {
     throw new AnalysisFailure(422, "NO_FOOD_RECOGNIZED", emptyMessage);
   }
@@ -3871,7 +3987,7 @@ async function analyzeMealPhoto(ai, image) {
   }
   const { items, total, hasLow } = buildAnalysis(
     parsed.components,
-    "medium",
+    (component, idx) => componentToItem(component, idx, "medium"),
     "Aucun aliment reconnu sur cette photo. Reprenez la photo ou saisissez votre repas manuellement."
   );
   const tier = ["high", "medium", "low"].includes(parsed.confidence_tier) ? parsed.confidence_tier : "medium";
@@ -3897,7 +4013,7 @@ async function analyzeMealText(ai, text, isArabic) {
       { text },
       {
         type: Type.OBJECT,
-        properties: { meal_name: { type: Type.STRING }, components: COMPONENTS_SCHEMA },
+        properties: { meal_name: { type: Type.STRING }, components: TEXT_COMPONENTS_SCHEMA },
         required: ["meal_name", "components"]
       },
       `${TEXT_SYSTEM_INSTRUCTION}
@@ -3907,18 +4023,24 @@ ${langInstruction}`
     console.error("Analyse texte IA en \xE9chec:", err?.message);
     throw new AnalysisFailure(503, "AI_ERROR", "L\u2019analyse du texte a \xE9chou\xE9.");
   }
+  const components = Array.isArray(parsed.components) ? parsed.components : [];
+  const quantityOf = (component) => String(component.quantity_text ?? "");
+  const foodNames = components.map((c) => `${c.name_fr ?? ""} ${c.name_ar ?? ""}`).join(" ");
+  const unclaimed = unclaimedQuantities(text, components.map(quantityOf));
   const { items, total, hasLow } = buildAnalysis(
-    parsed.components,
-    "high",
+    components,
+    (component, idx) => componentToItem(component, idx, "medium", unclaimed.length === 0 && hasOnlyNeutralWords(quantityOf(component), foodNames)),
     "Aucun aliment reconnu dans votre description. Pr\xE9cisez les aliments ou ajoutez-les manuellement depuis la base."
   );
+  const overall = hasLow || unclaimed.length > 0 ? "low" : items.some((item) => item.confidence === "medium") ? "medium" : "high";
   return {
     meal_name: String(parsed.meal_name || "Repas d\xE9crit").slice(0, 120),
     items,
     total_carbs: total,
-    overall_confidence: hasLow ? "low" : "high",
-    confidence_score: hasLow ? 55 : 94,
-    notes: hasLow ? "Certains aliments sont absents de la base ou estim\xE9s : v\xE9rifiez leurs glucides." : "V\xE9rifiez chaque portion avant de valider.",
+    overall_confidence: overall,
+    confidence_score: overall === "low" ? 55 : overall === "medium" ? 75 : 94,
+    notes: overall === "low" ? "Certains aliments sont absents de la base ou estim\xE9s : v\xE9rifiez leurs glucides et leurs portions." : overall === "medium" ? "Portions standard ou estim\xE9es quand la quantit\xE9 n\u2019est pas indiqu\xE9e : ajustez chaque poids avant de valider." : "V\xE9rifiez chaque portion avant de valider.",
+    review_warnings: unclaimed.length ? [`Quantit\xE9 peut-\xEAtre mal prise en compte : ${unclaimed.join(", ")}. V\xE9rifiez le poids de chaque aliment.`] : void 0,
     ai_model: model
   };
 }
@@ -3987,9 +4109,6 @@ async function analyzeNutritionLabel(ai, image) {
 }
 
 // server/localParser.ts
-function fold(input) {
-  return normalizeCulinaryTerm(input).replace(/œ/g, "oe").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}.,]+/gu, " ").replace(/\s+/g, " ").trim();
-}
 function matches(q, m) {
   const padded = ` ${q} `;
   return (m.words || []).some((w) => padded.includes(` ${w} `)) || (m.phrases || []).some((p) => padded.includes(` ${p} `)) || (m.arabic || []).some((a) => q.includes(a));
@@ -4079,6 +4198,10 @@ function parseTextLocally(input) {
       is_corrected: false
     });
   };
+  const addStandard = (foodId) => {
+    const food = dbItem(foodId);
+    add(standardPortionG(food), food);
+  };
   if (has(SODA)) {
     const isLight = has(SODA_LIGHT);
     const volume = extractDrinkVolumeMl(q) ?? (has(BIG) ? 500 : has(GLASS) ? 200 : 250);
@@ -4087,14 +4210,14 @@ function parseTextLocally(input) {
       ar: isLight ? "\u06A4\u0627\u0632\u0648\u0632\u0629 \u0644\u0627\u064A\u062A / \u0628\u062F\u0648\u0646 \u0633\u0643\u0631" : "\u06A4\u0627\u0632\u0648\u0632\u0629"
     });
   }
-  if (has(COUSCOUS)) add(220, dbItem("fec-07"));
+  if (has(COUSCOUS)) addStandard("fec-07");
   const hasChicken = has(CHICKEN);
-  if (hasChicken) add(120, dbItem("div-16"));
-  if (has(VEGETABLES)) add(100, dbItem("div-17"));
-  if (!hasChicken && has(LAMB)) add(120, dbItem("viande-agneau-couscous"));
+  if (hasChicken) addStandard("div-16");
+  if (has(VEGETABLES)) addStandard("div-17");
+  if (!hasChicken && has(LAMB)) addStandard("viande-agneau-couscous");
   if (hasChicken) consumed.push({ words: ["viande"], arabic: ["\u0644\u062D\u0645"] });
-  if (has(FRIES)) add(150, dbItem("fec-11"));
-  else if (has(POTATO)) add(150, dbItem("fec-10"));
+  if (has(FRIES)) addStandard("fec-11");
+  else if (has(POTATO)) addStandard("fec-10");
   const hasLablabi = has(LABLABI);
   if (has(BREAD)) {
     const countMatch = q.match(/(\d+)\s?(tranche|tranches|morceau|morceaux|bout|bouts)(?=\s|$)/);
@@ -4107,12 +4230,12 @@ function parseTextLocally(input) {
       add(count * 35, dbItem(isTabouna ? "fec-04" : "fec-01"));
     }
   }
-  if (hasLablabi) add(350, dbItem("plat-03"));
-  if (has(OJJA)) add(220, dbItem("plat-04"));
-  if (has(PASTA)) add(270, dbItem("plat-07"));
-  if (has(BRIK)) add(80, dbItem("plat-12"));
-  if (has(ORANGE_JUICE)) add(250, dbItem("ind-14"));
-  else if (has(ORANGE)) add(150, dbItem("div-02"));
+  if (hasLablabi) addStandard("plat-03");
+  if (has(OJJA)) addStandard("plat-04");
+  if (has(PASTA)) addStandard("plat-07");
+  if (has(BRIK)) addStandard("plat-12");
+  if (has(ORANGE_JUICE)) addStandard("ind-14");
+  else if (has(ORANGE)) addStandard("div-02");
   if (matches(q, APPLE) && !matches(q, POTATO)) {
     consumed.push(APPLE);
     add(140, { name_fr: "Pomme", name_ar: "\u062A\u0641\u0627\u062D", category: "fruits_legumes", carbs_per_100g: 12 });

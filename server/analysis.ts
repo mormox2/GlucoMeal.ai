@@ -1,6 +1,7 @@
 import { Type } from '@google/genai';
 import { AiProviders, generateJson, parseImageDataUrl } from './ai';
-import { AiComponent, MealAnalysis, componentToItem, hasLowConfidenceItem, totalCarbs } from './mealItems';
+import { AiComponent, MealAnalysis, MealItem, componentToItem, hasLowConfidenceItem, totalCarbs } from './mealItems';
+import { hasOnlyNeutralWords, unclaimedQuantities } from './standardPortions';
 
 /**
  * Échec d'analyse : aucune estimation de glucides n'est renvoyée (jamais de valeur par défaut).
@@ -19,17 +20,29 @@ export class AnalysisFailure extends Error {
 // Longueur maximale d'une description de repas (texte ou transcription vocale)
 export const MAX_MEAL_TEXT_LENGTH = 500;
 
+const COMPONENT_PROPERTIES = {
+  name_fr: { type: Type.STRING },
+  name_ar: { type: Type.STRING },
+  estimated_weight_g: { type: Type.NUMBER },
+  // Valeurs imposées : « moyenne » ou « élevée » seraient illisibles pour l'application
+  confidence: { type: Type.STRING, format: 'enum', enum: ['high', 'medium', 'low'] },
+};
+
 const COMPONENTS_SCHEMA = {
   type: Type.ARRAY,
   items: {
     type: Type.OBJECT,
-    properties: {
-      name_fr: { type: Type.STRING },
-      name_ar: { type: Type.STRING },
-      estimated_weight_g: { type: Type.NUMBER },
-      confidence: { type: Type.STRING },
-    },
+    properties: COMPONENT_PROPERTIES,
     required: ['name_fr', 'estimated_weight_g', 'confidence'],
+  },
+};
+
+const TEXT_COMPONENTS_SCHEMA = {
+  type: Type.ARRAY,
+  items: {
+    type: Type.OBJECT,
+    properties: { ...COMPONENT_PROPERTIES, quantity_text: { type: Type.STRING } },
+    required: ['name_fr', 'estimated_weight_g', 'confidence', 'quantity_text'],
   },
 };
 
@@ -51,7 +64,12 @@ Règles de décomposition :
 2. « لحم دجاجة » / « دجاج » / poulet = morceau de poulet mijoté (120 g).
 3. « خضرة » / légumes = légumes mijotés de couscous (100 g).
 4. « كسكسي » / couscous = semoule de couscous cuite vapeur (220 g).
-5. Un plat composé est décomposé en ses éléments (ex : « صحن كسكسي بالخضرة و لحم دجاجة و ڤازوزة صغيرة » = couscous 220 g, légumes de couscous 100 g, poulet mijoté 120 g, boisson gazeuse sucrée 250 g).
+5. Un plat composé est décomposé en ses éléments (ex : « صحن كسكسي بالخضرة و لحم دجاجة و ڤازوزة صغيرة » = couscous 220 g, légumes de couscous 100 g, poulet mijoté 120 g, boisson gazeuse sucrée 250 g). « Couscous agneau » = semoule de couscous et viande d'agneau : deux composants, jamais un seul.
+6. N'ajoute aucun aliment que la description ne nomme pas (pas de légumes si elle n'en cite pas).
+Pour chaque composant :
+- name_fr : garde le nom du plat employé dans la description (« makrouna », « lablabi », « brik »), sans précision ajoutée.
+- quantity_text : les mots de la description qui donnent sa quantité, sa taille ou son unité, recopiés à l'identique (« deux morceaux », « 150 g », « un verre », « صغيرة ») ; chaîne vide si aucune quantité n'est indiquée. Ne déduis et ne traduis rien. Chaque quantité de la description doit être recopiée pour l'aliment qu'elle concerne.
+- confidence : 'high', 'medium' ou 'low'.
 Si la description ne contient aucun aliment, renvoie une liste de composants vide.
 Réponds uniquement en JSON conforme au schéma.`;
 
@@ -70,10 +88,10 @@ function requireImage(image: unknown) {
 
 function buildAnalysis(
   components: AiComponent[] | undefined,
-  defaultConfidence: 'high' | 'medium',
+  toItem: (component: AiComponent, idx: number) => MealItem,
   emptyMessage: string
 ) {
-  const items = (Array.isArray(components) ? components : []).slice(0, 20).map((c, idx) => componentToItem(c, idx, defaultConfidence));
+  const items = (Array.isArray(components) ? components : []).slice(0, 20).map(toItem);
   if (items.length === 0) {
     throw new AnalysisFailure(422, 'NO_FOOD_RECOGNIZED', emptyMessage);
   }
@@ -112,7 +130,7 @@ export async function analyzeMealPhoto(ai: AiProviders, image: unknown): Promise
 
   const { items, total, hasLow } = buildAnalysis(
     parsed.components,
-    'medium',
+    (component, idx) => componentToItem(component, idx, 'medium'),
     'Aucun aliment reconnu sur cette photo. Reprenez la photo ou saisissez votre repas manuellement.'
   );
   const tier = ['high', 'medium', 'low'].includes(parsed.confidence_tier) ? parsed.confidence_tier : 'medium';
@@ -146,7 +164,7 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
       { text },
       {
         type: Type.OBJECT,
-        properties: { meal_name: { type: Type.STRING }, components: COMPONENTS_SCHEMA },
+        properties: { meal_name: { type: Type.STRING }, components: TEXT_COMPONENTS_SCHEMA },
         required: ['meal_name', 'components'],
       },
       `${TEXT_SYSTEM_INSTRUCTION}\n${langInstruction}`
@@ -156,20 +174,35 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
     throw new AnalysisFailure(503, 'AI_ERROR', 'L’analyse du texte a échoué.');
   }
 
+  // Sans quantité indiquée, le poids est la portion standard : la même phrase donne les mêmes glucides.
+  // Si le modèle n'a pas repris une quantité de la description, ses poids sont gardés et à relire.
+  const components: AiComponent[] = Array.isArray(parsed.components) ? parsed.components : [];
+  const quantityOf = (component: AiComponent) => String(component.quantity_text ?? '');
+  const foodNames = components.map((c) => `${c.name_fr ?? ''} ${c.name_ar ?? ''}`).join(' ');
+  const unclaimed = unclaimedQuantities(text, components.map(quantityOf));
+
   const { items, total, hasLow } = buildAnalysis(
-    parsed.components,
-    'high',
+    components,
+    (component, idx) =>
+      componentToItem(component, idx, 'medium', unclaimed.length === 0 && hasOnlyNeutralWords(quantityOf(component), foodNames)),
     'Aucun aliment reconnu dans votre description. Précisez les aliments ou ajoutez-les manuellement depuis la base.'
   );
+  const overall = hasLow || unclaimed.length > 0 ? 'low' : items.some((item) => item.confidence === 'medium') ? 'medium' : 'high';
   return {
     meal_name: String(parsed.meal_name || 'Repas décrit').slice(0, 120),
     items,
     total_carbs: total,
-    overall_confidence: hasLow ? 'low' : 'high',
-    confidence_score: hasLow ? 55 : 94,
-    notes: hasLow
-      ? 'Certains aliments sont absents de la base ou estimés : vérifiez leurs glucides.'
-      : 'Vérifiez chaque portion avant de valider.',
+    overall_confidence: overall,
+    confidence_score: overall === 'low' ? 55 : overall === 'medium' ? 75 : 94,
+    notes:
+      overall === 'low'
+        ? 'Certains aliments sont absents de la base ou estimés : vérifiez leurs glucides et leurs portions.'
+        : overall === 'medium'
+          ? 'Portions standard ou estimées quand la quantité n’est pas indiquée : ajustez chaque poids avant de valider.'
+          : 'Vérifiez chaque portion avant de valider.',
+    review_warnings: unclaimed.length
+      ? [`Quantité peut-être mal prise en compte : ${unclaimed.join(', ')}. Vérifiez le poids de chaque aliment.`]
+      : undefined,
     ai_model: model,
   };
 }

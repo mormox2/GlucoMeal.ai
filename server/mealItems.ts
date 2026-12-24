@@ -1,5 +1,6 @@
 import { findFoodMatch, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { PORTION_BOUNDS_G } from '../src/utils/portion';
+import { standardPortionG } from './standardPortions';
 
 export type Confidence = 'high' | 'medium' | 'low';
 
@@ -10,6 +11,8 @@ export interface AiComponent {
   name_ar?: string;
   estimated_weight_g?: number;
   confidence?: string;
+  /** Mots de la description qui donnent la quantité de cet aliment (analyse de texte) */
+  quantity_text?: string;
 }
 
 export interface MealItem {
@@ -63,14 +66,22 @@ function normalizeConfidence(value: unknown, fallback: Confidence): Confidence {
  * Convertit un composant renvoyé par l'IA en aliment du repas : les glucides sont toujours
  * calculés de façon déterministe à partir de la base. Un aliment absent ou approximatif de la base,
  * ou une portion hors bornes, est marqué en confiance faible.
+ * useStandardPortion : l'utilisateur n'a pas indiqué de quantité. Le poids d'un aliment de la base est alors
+ * sa portion standard et non l'estimation du modèle ; cette supposition n'est jamais en confiance élevée.
  */
-export function componentToItem(comp: AiComponent, idx: number, defaultConfidence: Confidence): MealItem {
+export function componentToItem(
+  comp: AiComponent,
+  idx: number,
+  defaultConfidence: Confidence,
+  useStandardPortion = false
+): MealItem {
   const name = (comp.name_fr || comp.name_ar || 'Aliment').toString().slice(0, 120);
   const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : undefined);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === 'prefix';
 
-  const rawWeight = Number(comp.estimated_weight_g);
+  const isStandard = useStandardPortion && Boolean(matchedFood);
+  const rawWeight = isStandard ? standardPortionG(matchedFood!) : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -79,8 +90,9 @@ export function componentToItem(comp: AiComponent, idx: number, defaultConfidenc
   }
 
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
-  const confidence: Confidence =
+  let confidence: Confidence =
     isApproximate || outOfBounds ? 'low' : normalizeConfidence(comp.confidence, defaultConfidence);
+  if (isStandard && confidence === 'high') confidence = 'medium';
 
   return {
     id: `item-${idx + 1}`,
@@ -96,7 +108,11 @@ export function componentToItem(comp: AiComponent, idx: number, defaultConfidenc
     original_ai_weight_g: weight,
     is_corrected: false,
     needs_carb_check: matchedFood ? undefined : true,
-    notes: outOfBounds ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.' : undefined,
+    notes: outOfBounds
+      ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.'
+      : isStandard
+        ? 'Quantité non indiquée : portion standard, à ajuster à votre assiette.'
+        : undefined,
   };
 }
 

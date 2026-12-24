@@ -14,6 +14,13 @@ function getGeminiTimeoutMs(): number {
   return Number(process.env.GEMINI_TIMEOUT_MS) || 25000;
 }
 
+// Panne passagère du service (« high demand ») : reprise courte avant de changer de modèle ou de passer à
+// l'analyse locale, qui donnerait un autre résultat pour le même repas. Un quota épuisé (429) n'est pas
+// repris : il dure jusqu'à une minute. Le délai global (abortSignal) couvre toutes les tentatives.
+const RETRY_OPTIONS = { attempts: 3, initialDelay: 1, maxDelay: 4, httpStatusCodes: [408, 500, 502, 503, 504] };
+
+const SEED = 42;
+
 // Client initialisé à la demande pour ne pas planter si la clé est absente
 let aiClient: GoogleGenAI | null = null;
 export function getGeminiClient(): GoogleGenAI | null {
@@ -46,6 +53,10 @@ export async function callGemini<T>(
           responseMimeType: 'application/json',
           responseSchema,
           systemInstruction,
+          // Graine fixe : la même description donne la même réponse, au mieux (sans garantie du service).
+          // Pas de température : les modèles Gemini 3 l'ignorent et Google déconseille de la fixer.
+          seed: SEED,
+          httpOptions: { retryOptions: RETRY_OPTIONS },
           abortSignal: AbortSignal.timeout(getGeminiTimeoutMs()),
         },
       });

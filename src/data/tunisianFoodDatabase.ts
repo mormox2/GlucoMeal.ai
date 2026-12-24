@@ -2951,6 +2951,18 @@ export interface FoodMatch {
 
 let matchCandidatesCache: MatchCandidate[] | null = null;
 
+// « Œuf poché cuit dans la sauce / lablabi », « merguez fel marqa / ojja » : une variante placée après la
+// cuisson désigne le plat autour de l'aliment, jamais un autre nom de l'aliment. Sans cette règle,
+// « Lablabi » était pris pour un œuf (≈ 0 g de glucides).
+const COOKED_IN = /\s(?:cuite?|mijotée?)\s+(?:dans|au)\s/i;
+const COOKED_IN_DERJA = /\sfel\s/i;
+
+/** Variantes séparées par « / », sans celles qui suivent la cuisson. */
+function nameVariants(head: string): string[] {
+  const [first, ...others] = head.split('/');
+  return COOKED_IN.test(first) || COOKED_IN_DERJA.test(first) ? [first] : [first, ...others];
+}
+
 /**
  * Expressions de recherche de chaque aliment : nom complet, alias, nom avant parenthèse et
  * chaque variante séparée par « / » (variantes principales), puis les variantes entre parenthèses.
@@ -2969,8 +2981,8 @@ function getMatchCandidates(): MatchCandidate[] {
     for (const source of sources) {
       if (!source) continue;
       const head = source.split('(')[0];
-      [source, head, ...head.split('/')].forEach((variant) => addPhrase(variant, true));
-      const parenthetical = source.match(/\(([^)]*)\)/g) || [];
+      [source, head, ...nameVariants(head)].forEach((variant) => addPhrase(variant, true));
+      const parenthetical = (COOKED_IN.test(head) ? '' : source).match(/\(([^)]*)\)/g) || [];
       parenthetical.forEach((group) => group.slice(1, -1).split('/').forEach((variant) => addPhrase(variant, false)));
     }
     for (const [phrase, primary] of phrases) {

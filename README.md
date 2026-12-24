@@ -225,7 +225,8 @@ GlucoMeal.ai/
 │   ├── gemini.ts               # Client Gemini, modèle/repli/délai
 │   ├── relay.ts                # Relais compatible OpenAI (NVIDIA NIM par défaut), modèle/délai
 │   ├── localParser.ts          # Analyse locale du texte quand l'IA est indisponible
-│   └── mealItems.ts            # Rapprochement avec la base, bornes de portion, confiance
+│   ├── mealItems.ts            # Rapprochement avec la base, bornes de portion, confiance
+│   └── standardPortions.ts     # Portions standard d'une description sans quantité, lecture des quantités
 ├── supabase/                   # Projet Supabase
 │   ├── config.toml             # Configuration locale (connexion anonyme, pas de confirmation d'e-mail)
 │   ├── migrations/             # Schéma, contraintes et politiques RLS
@@ -412,7 +413,7 @@ Utilisez un **jeton d'accès en lecture seule** (Nightscout > Admin Tools > rôl
 En cas d'échec (IA indisponible, aliment ou code-barres inconnu, glucides illisibles), `/api/analyze-meal` renvoie une erreur explicite (`{ error, code }`, HTTP 4xx/5xx) et **jamais** une estimation de glucides par défaut. Principaux codes : `TEXT_MISSING`, `TEXT_TOO_LONG` (plus de 500 caractères), `INVALID_IMAGE` (JPEG, PNG, WebP ou HEIC uniquement), `NO_FOOD_RECOGNIZED`, `CARBS_UNREADABLE`, `AI_ERROR`, `SERVER_ERROR` (sans détail interne).
 
 - **Fournisseurs** : Gemini (modèle principal puis de repli), puis le relais compatible OpenAI si Gemini échoue (NVIDIA NIM par défaut ; OpenRouter, Groq… par simple configuration). Chaque analyse indique le modèle utilisé (`ai_model`). Une photo HEIC n'est pas relayée. Changer de service de relais impose de mettre à jour la politique de confidentialité et le consentement (`CONSENT_VERSION`).
-- **Texte et voix** : la description est envoyée à l'IA comme donnée, séparée des consignes (protection contre l'injection de consignes). Si l'IA est indisponible, un analyseur local reconnaît les plats de la base ; il ne renvoie rien plutôt qu'une valeur inventée.
+- **Texte et voix** : la description est envoyée à l'IA comme donnée, séparée des consignes (protection contre l'injection de consignes). Si l'IA est indisponible, un analyseur local reconnaît les plats de la base ; il ne renvoie rien plutôt qu'une valeur inventée. Sans quantité indiquée, le poids est une portion standard et non l'estimation de l'IA, qui change d'un appel à l'autre ; elle est affichée en confiance moyenne au plus. Une quantité indiquée n'est jamais remplacée ; si l'IA en oublie une, une relecture est exigée avant la dose.
 - **CORS** : seules les origines autorisées (`ALLOWED_ORIGINS` et le même hôte) peuvent appeler l'API ; une requête préliminaire d'une autre origine reçoit 403.
 - **En-têtes** : les réponses de l'API sont `no-store` et interdites en iframe ; le site applique la CSP et les en-têtes définis dans `vercel.json`.
 
