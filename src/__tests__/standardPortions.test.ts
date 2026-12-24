@@ -44,6 +44,16 @@ describe('Même description, réponses variables du modèle : mêmes glucides', 
     expect(result.review_warnings).toBeUndefined();
   });
 
+  it('compte le jus d’orange et la pomme comme l’analyse de secours locale', async () => {
+    const result = await analyze('jus d’orange et une pomme', [
+      { name_fr: "jus d'orange", estimated_weight_g: 250 },
+      { name_fr: 'pomme', estimated_weight_g: 180, quantity_text: 'une' },
+    ]);
+    expect(result.items.map((i) => i.needs_carb_check)).toEqual([undefined, undefined]);
+    expect(result.items.map((i) => i.calculated_carbs)).toEqual([22, 16]);
+    expect(result.total_carbs).toBe(parseTextLocally('jus d’orange et une pomme')!.total_carbs);
+  });
+
   it('donne le même poids au même aliment que l’analyse de secours locale', async () => {
     const result = await analyze('lablabi et brik', [
       { name_fr: 'Lablabi', estimated_weight_g: 400 },
@@ -112,7 +122,7 @@ describe('Une quantité indiquée n’est jamais remplacée par une portion stan
   });
 
   it('garde le poids du modèle pour un aliment absent de la base, à compléter avant toute dose', async () => {
-    const result = await analyze('une pomme', [{ name_fr: 'Pomme', estimated_weight_g: 140, quantity_text: 'une' }]);
+    const result = await analyze('une papaye', [{ name_fr: 'Papaye', estimated_weight_g: 140, quantity_text: 'une' }]);
     expect(result.items[0].estimated_weight_g).toBe(140);
     expect(result.items[0].needs_carb_check).toBe(true);
   });

@@ -30,7 +30,6 @@ const DESCRIPTION_PORTIONS_G: Record<string, number> = {
   'div-16': 120, // poulet mijoté
   'div-17': 100, // légumes de couscous
   'viande-agneau-couscous': 120,
-  'ind-14': 250, // jus d'orange
 };
 
 export function standardPortionG(food: FoodItem): number {

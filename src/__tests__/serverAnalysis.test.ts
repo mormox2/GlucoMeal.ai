@@ -12,7 +12,7 @@ const ids = (text: string) => parseTextLocally(text)?.items.map((i) => i.food_id
 describe('Parseur local (sans IA)', () => {
   it('ne confond plus « pomme de terre » avec une pomme', () => {
     expect(ids('pommes de terre vapeur')).toEqual(['fec-10']);
-    expect(ids('une pomme')).toEqual(['Pomme']);
+    expect(ids('une pomme')).toEqual(['div-18']);
   });
 
   it('ne prend pas un poids pour un volume de boisson', () => {

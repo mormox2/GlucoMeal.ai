@@ -31,6 +31,14 @@ describe('Recherche d’aliments (findFoodInDatabase) : non-régression', () => 
     ['Ojja', 'plat-04'],
     ['Jilbana', 'leg-06'],
     ['Mosli', 'plat-new-mosli-agneau'],
+    ["Jus d'orange", 'ind-14'],
+    ['jus d’orange pressé', 'ind-14'],
+    ["Verre de jus d'orange", 'ind-14'],
+    ['عصير برتقال', 'ind-14'],
+    ['Pomme', 'div-18'],
+    ['pommes', 'div-18'],
+    ['Pomme verte', 'div-18'],
+    ['تفاحة', 'div-18'],
     ['Oeuf', 'viande-oeuf-dur'],
   ])('« %s » → %s', (query, expectedId) => {
     expect(findFoodInDatabase(query)?.id).toBe(expectedId);
@@ -41,6 +49,21 @@ describe('Recherche d’aliments (findFoodInDatabase) : non-régression', () => 
     '« %s » ne correspond plus à un plat sans rapport',
     (query) => {
       expect(findFoodInDatabase(query)).toBeUndefined();
+    }
+  );
+
+  // Reconnus seulement par leur nom exact : une pomme (11 g/100 g) dans une tarte ou des frites ferait sous-estimer les glucides
+  it.each([
+    'Pomme de terre', 'Pommes de terre sautées', 'Pommes frites', 'Pommes dauphine', 'Pomme d’amour', 'Tarte aux pommes', 'Tarte pomme',
+    'Compote de pommes', 'Jus de pomme', 'Vinaigre de pomme', 'عصير تفاح', 'تارت تفاح', 'خل التفاح',
+  ])('« %s » n’est pas une pomme', (query) => {
+    expect(findFoodInDatabase(query)?.id).not.toBe('div-18');
+  });
+
+  it.each(["Poulet au jus d'orange", "Gâteau au jus d'orange", "Salade d'orange au jus de citron", 'Jus de pomme', 'Jus de citron'])(
+    '« %s » n’est pas un jus d’orange',
+    (query) => {
+      expect(findFoodInDatabase(query)?.id).not.toBe('ind-14');
     }
   );
 

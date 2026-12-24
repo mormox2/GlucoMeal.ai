@@ -795,6 +795,22 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
     glycemic_load: 2,
   },
   {
+    id: 'div-18',
+    name_fr: 'Pomme',
+    name_ar: 'تفاح',
+    name_tn: 'Toffah',
+    aliases: ['pommes', 'pomme verte', 'pomme rouge', 'pomme crue', 'تفاحة', 'تفاحات'],
+    category: 'fruits_legumes',
+    carbs_per_100g: 11.3,
+    protein_per_100g: 0.3,
+    fat_per_100g: 0.2,
+    fiber_per_100g: 2.0,
+    default_portion_g: 140,
+    source: 'CIQUAL',
+    confidence_base: 'high',
+    serving_unit_description: '1 pomme moyenne avec la peau (140 g ≈ 16 g glucides)',
+  },
+  {
     id: 'div-09',
     name_fr: 'Biscuits Carré Saïda (Petit Beurre tunisien)',
     name_ar: 'بسكويت سيدة التقليدي',
@@ -1469,6 +1485,7 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
     name_fr: 'Jus Nectar d\'orange Diva / Délice',
     name_ar: 'عصير برتقال ديفا أو ديليس',
     name_tn: 'Jus Diva bourtoukel',
+    aliases: ["jus d'orange", "jus d'orange frais", "jus d'orange pressé", 'orange pressée', 'عصير تشينة'],
     category: 'boissons',
     carbs_per_100g: 11,
     protein_per_100g: 0.5,
@@ -2939,6 +2956,7 @@ interface MatchCandidate {
   item: FoodItem;
   phrase: string;
   core: string[]; // mots significatifs hors qualificatifs génériques
+  exactOnly: boolean;
   primary: boolean; // false pour les variantes extraites d'une parenthèse (moins spécifiques)
 }
 
@@ -2948,6 +2966,14 @@ export interface FoodMatch {
   item: FoodItem;
   quality: FoodMatchQuality;
 }
+
+// Noms reconnus seulement s'ils forment toute la requête : « pomme » se retrouve dans « pommes frites », « tarte
+// pomme » ou « عصير تفاح », et « jus d'orange » dans « poulet au jus d'orange ». Un tel plat doit rester inconnu
+// (glucides à saisir avant toute dose) plutôt qu'être compté comme un fruit ou un jus.
+const EXACT_ONLY_ITEM = 'div-18';
+const EXACT_ONLY_PHRASES = new Set(
+  ["jus d'orange", "jus d'orange frais", "jus d'orange pressé", 'orange pressée', 'عصير تشينة'].map(foldForMatching)
+);
 
 let matchCandidatesCache: MatchCandidate[] | null = null;
 
@@ -2990,6 +3016,7 @@ function getMatchCandidates(): MatchCandidate[] {
         item,
         phrase,
         core: significantTokens(phrase).filter((t) => !MATCH_GENERIC_WORDS.has(t)),
+        exactOnly: item.id === EXACT_ONLY_ITEM || EXACT_ONLY_PHRASES.has(phrase),
         primary,
       });
     }
@@ -3033,7 +3060,7 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
 
   let best: { item: FoodItem; score: number; quality: FoodMatchQuality } | undefined;
   for (const candidate of getMatchCandidates()) {
-    const { phrase, core, item, primary } = candidate;
+    const { phrase, core, item, exactOnly, primary } = candidate;
 
     // Garde-fou négation : la requête nie un mot que l'expression affirme
     const phraseNegated = negatedTokens(phrase);
@@ -3048,6 +3075,8 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
     if (phrase === q) {
       score = 1000 + bonus;
       quality = 'exact';
+    } else if (exactOnly) {
+      continue;
     } else if (
       containsPhrase(q, phrase) &&
       namesTheFood(q, phrase) &&
