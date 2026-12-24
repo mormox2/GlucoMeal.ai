@@ -26,6 +26,11 @@ describe('Recherche d’aliments (findFoodInDatabase) : non-régression', () => 
     ['كسكسي', 'fec-07'],
     ['خبز', 'fec-01'],
     ['لبلابي', 'plat-03'],
+    // Plats rattachés auparavant à la viande ou à l'œuf « cuit dans la sauce / lablabi » (≈ 0 g de glucides)
+    ['Lablabi', 'plat-03'],
+    ['Ojja', 'plat-04'],
+    ['Jilbana', 'leg-06'],
+    ['Mosli', 'plat-new-mosli-agneau'],
     ['Oeuf', 'viande-oeuf-dur'],
   ])('« %s » → %s', (query, expectedId) => {
     expect(findFoodInDatabase(query)?.id).toBe(expectedId);

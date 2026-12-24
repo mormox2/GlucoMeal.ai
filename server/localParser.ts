@@ -1,25 +1,12 @@
-import {
-  TUNISIAN_FOOD_DATABASE,
-  calculateCarbsDeterministically,
-  normalizeCulinaryTerm,
-} from '../src/data/tunisianFoodDatabase';
+import { TUNISIAN_FOOD_DATABASE, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { MealAnalysis, MealItem } from './mealItems';
+import { fold, standardPortionG } from './standardPortions';
 
 /**
  * Analyse locale (sans IA) d'une description de repas en français, derja ou arabe : reconnaissance par
  * mots entiers et portions standard. Les glucides viennent toujours de la base nutritionnelle.
  * Renvoie null si aucun aliment n'est reconnu (aucune estimation par défaut).
  */
-
-function fold(input: string): string {
-  return normalizeCulinaryTerm(input)
-    .replace(/œ/g, 'oe')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\p{L}\p{N}.,]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 interface Matcher {
   words?: string[]; // mots entiers (latin)
@@ -151,6 +138,11 @@ export function parseTextLocally(input: string): MealAnalysis | null {
     });
   };
 
+  const addStandard = (foodId: string) => {
+    const food = dbItem(foodId);
+    add(standardPortionG(food), food);
+  };
+
   // Boissons gazeuses (sucre rapide)
   if (has(SODA)) {
     const isLight = has(SODA_LIGHT);
@@ -161,16 +153,16 @@ export function parseTextLocally(input: string): MealAnalysis | null {
     });
   }
 
-  if (has(COUSCOUS)) add(220, dbItem('fec-07'));
+  if (has(COUSCOUS)) addStandard('fec-07');
   const hasChicken = has(CHICKEN);
-  if (hasChicken) add(120, dbItem('div-16'));
-  if (has(VEGETABLES)) add(100, dbItem('div-17'));
-  if (!hasChicken && has(LAMB)) add(120, dbItem('viande-agneau-couscous'));
+  if (hasChicken) addStandard('div-16');
+  if (has(VEGETABLES)) addStandard('div-17');
+  if (!hasChicken && has(LAMB)) addStandard('viande-agneau-couscous');
   // « لحم دجاجة », « viande de poulet » : la viande est celle du poulet
   if (hasChicken) consumed.push({ words: ['viande'], arabic: ['لحم'] });
 
-  if (has(FRIES)) add(150, dbItem('fec-11'));
-  else if (has(POTATO)) add(150, dbItem('fec-10'));
+  if (has(FRIES)) addStandard('fec-11');
+  else if (has(POTATO)) addStandard('fec-10');
 
   const hasLablabi = has(LABLABI);
   if (has(BREAD)) {
@@ -186,13 +178,13 @@ export function parseTextLocally(input: string): MealAnalysis | null {
     }
   }
 
-  if (hasLablabi) add(350, dbItem('plat-03'));
-  if (has(OJJA)) add(220, dbItem('plat-04'));
-  if (has(PASTA)) add(270, dbItem('plat-07'));
-  if (has(BRIK)) add(80, dbItem('plat-12'));
+  if (hasLablabi) addStandard('plat-03');
+  if (has(OJJA)) addStandard('plat-04');
+  if (has(PASTA)) addStandard('plat-07');
+  if (has(BRIK)) addStandard('plat-12');
 
-  if (has(ORANGE_JUICE)) add(250, dbItem('ind-14'));
-  else if (has(ORANGE)) add(150, dbItem('div-02'));
+  if (has(ORANGE_JUICE)) addStandard('ind-14');
+  else if (has(ORANGE)) addStandard('div-02');
   // « pomme de terre » n'est pas une pomme
   if (matches(q, APPLE) && !matches(q, POTATO)) {
     consumed.push(APPLE);
