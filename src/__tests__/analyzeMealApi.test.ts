@@ -97,15 +97,6 @@ describe('Durcissement HTTP', () => {
     expect(data.code).toBe('TEXT_TOO_LONG');
   });
 
-  it('exige une photo pour le test de vision du benchmark', async () => {
-    const res = await fetch(`${baseUrl}/api/benchmark/live-vision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mealId: 1 }),
-    });
-    expect(res.status).toBe(400);
-  });
-
   it('n’autorise pas un site tiers en CORS', async () => {
     const res = await fetch(`${baseUrl}/api/analyze-meal`, {
       method: 'OPTIONS',

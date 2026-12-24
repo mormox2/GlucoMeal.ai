@@ -11,11 +11,12 @@ import {
   ArrowLeft,
   HeartPulse,
 } from 'lucide-react';
-import { registerWithEmail, loginWithEmail, fetchUserDataFromCloud, getAuthErrorCode } from '../services/supabase';
+import { registerWithEmail, getAuthErrorCode, isCloudConfigured } from '../services/supabase';
+import { CloudRestoreError, loginAndRestore } from '../utils/accountSession';
 import { queueMealsUpsert, flushSyncQueue } from '../utils/syncQueue';
 import { UserProfileDT1, AccountType, ChildProfileInfo } from '../types';
-import { saveUserProfile, loadUserProfile, loadSavedMeals, saveMeals } from '../utils/storage';
-import { updateConsent } from '../utils/consent';
+import { saveUserProfile, loadUserProfile, loadSavedMeals } from '../utils/storage';
+import { isCloudSyncAllowed, updateConsent } from '../utils/consent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
@@ -33,7 +34,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onBackToLanding,
 }) => {
   const { t, isRtl } = useLanguage();
-  const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
+  // Sans Supabase, aucun compte n'est possible : l'écran crée seulement un profil sur l'appareil
+  const [mode, setMode] = useState<'login' | 'signup'>(isCloudConfigured ? initialMode : 'signup');
   const [accountType, setAccountType] = useState<AccountType>('parent');
 
   // Identifiants utilisateur / parent
@@ -94,6 +96,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isCloudConfigured) {
+      handleContinueLocally();
+      return;
+    }
     setErrorMsg(null);
     setLoading(true);
 
@@ -102,8 +108,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       ? 'تعذّر التحقق من أنك لست روبوتًا. يرجى التحقق من اتصالك ثم إعادة المحاولة.'
       : 'La vérification anti-robot a échoué. Vérifiez votre connexion puis réessayez.';
 
+    const cloudSyncBefore = isCloudSyncAllowed();
     try {
-      const currentProfile = loadUserProfile();
       // Créer un compte ou s'y connecter, c'est demander la sauvegarde cloud (indiqué sous le formulaire)
       updateConsent({ cloudSync: true });
 
@@ -164,10 +170,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           throw new Error(isRtl ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور.' : 'Veuillez saisir votre e-mail et mot de passe.');
         }
 
-        let loggedUser: { id: string } | null = null;
+        let updatedProfile: UserProfileDT1;
         try {
-          loggedUser = await loginWithEmail(email, password);
+          updatedProfile = await loginAndRestore(email.trim(), password);
         } catch (authErr: any) {
+          if (authErr instanceof CloudRestoreError) {
+            throw new Error(
+              isRtl
+                ? 'تعذّر استرجاع ملفك من السحابة. لم يتغير شيء في حسابك. تحقق من اتصالك ثم أعد المحاولة.'
+                : 'Votre dossier cloud n’a pas pu être restauré. Rien n’a été modifié dans votre compte. Vérifiez votre connexion puis réessayez.'
+            );
+          }
           console.error('Supabase login error:', authErr);
           const code = getAuthErrorCode(authErr);
           if (code === 'invalid_credentials') {
@@ -204,43 +217,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           }
         }
 
-        let updatedProfile: UserProfileDT1 = {
-          ...currentProfile,
-          parentEmail: email.trim(),
-        };
-
-        // Restauration des données distantes depuis le cloud
-        try {
-          if (loggedUser?.id) {
-            const remote = await fetchUserDataFromCloud(loggedUser.id);
-            if (remote.profile) {
-              updatedProfile = {
-                ...currentProfile,
-                ...remote.profile,
-                // La confirmation suit les ratios restaurés, pas ceux de cet appareil
-                ratiosConfirmed: remote.profile.ratiosConfirmed === true,
-                parentEmail: email.trim(),
-              };
-            }
-            if (remote.meals && remote.meals.length > 0) {
-              const localMeals = loadSavedMeals();
-              const mergedMeals = [...remote.meals];
-              for (const lm of localMeals) {
-                if (!mergedMeals.some((rm) => rm.id === lm.id)) {
-                  mergedMeals.push(lm);
-                }
-              }
-              saveMeals(mergedMeals);
-            }
-          }
-        } catch (fetchErr) {
-          console.warn('Restauration des données cloud:', fetchErr);
-        }
-
-        saveUserProfile(updatedProfile);
         onSuccess(updatedProfile);
       }
     } catch (err: any) {
+      // Échec : la sauvegarde cloud reprend le choix précédent de l'utilisateur
+      updateConsent({ cloudSync: cloudSyncBefore });
       setErrorMsg(err.message || (isRtl ? 'حدث خطأ أثناء العملية.' : "Une erreur est survenue lors de l'opération."));
     } finally {
       setLoading(false);
@@ -279,7 +260,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <HeartPulse className="w-5 h-5" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            {mode === 'signup' ? t('auth_signup_title') : t('auth_login_title')}
+            {!isCloudConfigured
+              ? isRtl ? 'إنشاء ملف على هذا الجهاز' : 'Créer un profil sur cet appareil'
+              : mode === 'signup' ? t('auth_signup_title') : t('auth_login_title')}
           </h2>
           <p className="text-xs text-slate-500 max-w-xs mx-auto">
             {mode === 'signup' ? t('auth_signup_subtitle') : t('auth_login_subtitle')}
@@ -287,36 +270,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         {/* Sélecteur Mode Inscription / Connexion */}
-        <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-lg border border-slate-200 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('signup');
-              setErrorMsg(null);
-            }}
-            className={`py-1.5 font-bold rounded-md transition-colors cursor-pointer ${
-              mode === 'signup'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t('auth_tab_signup')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMsg(null);
-            }}
-            className={`py-1.5 font-bold rounded-md transition-colors cursor-pointer ${
-              mode === 'login'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t('auth_tab_login')}
-          </button>
-        </div>
+        {isCloudConfigured ? (
+          <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-lg border border-slate-200 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signup');
+                setErrorMsg(null);
+              }}
+              className={`py-1.5 font-bold rounded-md transition-colors cursor-pointer ${
+                mode === 'signup'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t('auth_tab_signup')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setErrorMsg(null);
+              }}
+              className={`py-1.5 font-bold rounded-md transition-colors cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t('auth_tab_login')}
+            </button>
+          </div>
+        ) : (
+          <p className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-xs leading-relaxed">
+            {isRtl
+              ? 'الحسابات والحفظ السحابي غير متاحين حالياً. ملفك ووجباتك تبقى على هذا الجهاز : صدّر نسخة احتياطية بانتظام من السجل.'
+              : 'Les comptes et la sauvegarde cloud ne sont pas disponibles pour le moment. Votre profil et vos repas restent sur cet appareil : exportez régulièrement une sauvegarde depuis l’Historique.'}
+          </p>
+        )}
 
         {errorMsg && (
           <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs space-y-2.5">
@@ -505,42 +496,46 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </>
           )}
 
-          {/* Email */}
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              {t('auth_email_label')}
-            </label>
-            <div className="relative">
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={t('auth_email_placeholder')}
-                className={`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-md bg-white border border-slate-300 focus:outline-none focus:border-slate-800`}
-              />
-              <Mail className={`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-2.5' : 'left-2.5'} top-2.5`} />
-            </div>
-          </div>
+          {isCloudConfigured && (
+            <>
+              {/* Email */}
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  {t('auth_email_label')}
+                </label>
+                <div className="relative">
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t('auth_email_placeholder')}
+                    className={`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-md bg-white border border-slate-300 focus:outline-none focus:border-slate-800`}
+                  />
+                  <Mail className={`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-2.5' : 'left-2.5'} top-2.5`} />
+                </div>
+              </div>
 
-          {/* Password */}
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1">
-              {t('auth_password_label')}
-            </label>
-            <div className="relative">
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t('auth_password_placeholder')}
-                className={`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-md bg-white border border-slate-300 focus:outline-none focus:border-slate-800`}
-              />
-              <Lock className={`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-2.5' : 'left-2.5'} top-2.5`} />
-            </div>
-          </div>
+              {/* Password */}
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  {t('auth_password_label')}
+                </label>
+                <div className="relative">
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t('auth_password_placeholder')}
+                    className={`w-full ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 rounded-md bg-white border border-slate-300 focus:outline-none focus:border-slate-800`}
+                  />
+                  <Lock className={`w-3.5 h-3.5 text-slate-400 absolute ${isRtl ? 'right-2.5' : 'left-2.5'} top-2.5`} />
+                </div>
+              </div>
+            </>
+          )}
 
           <button
             type="submit"
@@ -563,13 +558,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </button>
         </form>
 
-        <div className="pt-3 border-t border-slate-100 text-center">
-          <p className="text-[11px] text-slate-500">
-            {isRtl
-              ? 'إنشاء حساب أو تسجيل الدخول يفعّل حفظ بياناتك الصحية (وجبات، جرعات، ملف علاجي) على Supabase (خوادم في الاتحاد الأوروبي). يمكنك إيقافه أو حذف كل شيء من الملف الشخصي > الخصوصية.'
-              : 'Créer un compte ou vous connecter active la sauvegarde de vos données de santé (repas, doses, profil) sur Supabase (serveurs dans l’Union européenne). Vous pouvez la désactiver ou tout supprimer dans Profil > Confidentialité.'}
-          </p>
-        </div>
+        {isCloudConfigured && (
+          <div className="pt-3 border-t border-slate-100 text-center">
+            <p className="text-[11px] text-slate-500">
+              {isRtl
+                ? 'إنشاء حساب أو تسجيل الدخول يفعّل حفظ بياناتك الصحية (وجبات، جرعات، ملف علاجي) على Supabase (خوادم في الاتحاد الأوروبي). يمكنك إيقافه أو حذف كل شيء من الملف الشخصي > الخصوصية.'
+                : 'Créer un compte ou vous connecter active la sauvegarde de vos données de santé (repas, doses, profil) sur Supabase (serveurs dans l’Union européenne). Vous pouvez la désactiver ou tout supprimer dans Profil > Confidentialité.'}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

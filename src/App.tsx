@@ -12,7 +12,7 @@ import { ConsentScreen } from './components/ConsentScreen';
 import { Analytics } from '@vercel/analytics/react';
 import { ConsentState, loadConsent } from './utils/consent';
 import { AnalyzedMeal, InputMode, UserProfileDT1 } from './types';
-import { onAuthChange, getCurrentUserId, subscribeToMeals } from './services/supabase';
+import { onAuthChange, getCurrentUserId, isCloudConfigured, subscribeToMeals } from './services/supabase';
 import { startSyncQueue, withoutPendingMeals } from './utils/syncQueue';
 import {
   loadSavedMeals,
@@ -380,6 +380,15 @@ export default function App() {
     );
   }
 
+  // Connexion et synchronisation : proposées seulement si Supabase est configuré sur ce déploiement
+  const openLogin = isCloudConfigured
+    ? () => {
+        setAuthInitialMode('login');
+        setViewScreen('auth');
+      }
+    : undefined;
+  const openCloudSync = isCloudConfigured ? () => setIsCloudSyncOpen(true) : undefined;
+
   if (viewScreen === 'landing') {
     return (
       <>
@@ -389,10 +398,7 @@ export default function App() {
             setAuthInitialMode('signup');
             setViewScreen('auth');
           }}
-          onStartLogin={() => {
-            setAuthInitialMode('login');
-            setViewScreen('auth');
-          }}
+          onStartLogin={openLogin}
           onEnterAppDirectly={() => {
             localStorage.setItem('glucomal_screen_preference_v1', 'app');
             setViewScreen('app');
@@ -458,12 +464,9 @@ export default function App() {
         onOpenProfileModal={() => setIsProfileModalOpen(true)}
         onOpenMedicalReport={() => setIsReportModalOpen(true)}
         onOpenCGM={() => setIsCGMModalOpen(true)}
-        onOpenCloudSync={() => setIsCloudSyncOpen(true)}
+        onOpenCloudSync={openCloudSync}
         onOpenLanding={() => setViewScreen('landing')}
-        onOpenAuth={() => {
-          setAuthInitialMode('login');
-          setViewScreen('auth');
-        }}
+        onOpenAuth={openLogin}
         onOpenInstallModal={() => setIsPWAInstallModalOpen(true)}
         userProfile={userProfile}
       />
@@ -593,7 +596,7 @@ export default function App() {
               onOpenCGMSync={() => setIsCGMModalOpen(true)}
               onRecordPostPrandial={(meal) => setPostPrandialMealTarget(meal)}
               onOpenAutoTitration={() => setIsAutoTitrationOpen(true)}
-              onOpenCloudSync={() => setIsCloudSyncOpen(true)}
+              onOpenCloudSync={openCloudSync}
               onQuickSelectMeal={(mealText) => {
                 setCurrentTab('app');
                 handleAnalyzeText(mealText);
@@ -637,7 +640,7 @@ export default function App() {
           onOpenProfileModal={() => setIsProfileModalOpen(true)}
           onOpenMedicalReport={() => setIsReportModalOpen(true)}
           onOpenCGM={() => setIsCGMModalOpen(true)}
-          onOpenCloudSync={() => setIsCloudSyncOpen(true)}
+          onOpenCloudSync={openCloudSync}
           onOpenAutoTitration={() => setIsAutoTitrationOpen(true)}
           onOpenInstallModal={() => setIsPWAInstallModalOpen(true)}
         />

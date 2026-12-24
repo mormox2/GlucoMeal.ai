@@ -48,6 +48,7 @@ import {
   getCurrentMealSlot,
   calculatePersonalizedBolus,
   computeInsulinOnBoard,
+  mmolToGramsPerLitre,
   sanitizeUserProfile,
 } from '../utils/storage';
 import { recordPatientPortionCorrection } from '../utils/activeLearning';
@@ -102,6 +103,9 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
   // Tendance de la dernière lecture CGM : effacée dès que la glycémie est modifiée à la main
   const [cgmTrend, setCgmTrend] = useState<CGMReading['trend'] | undefined>(undefined);
 
+  // Unité d'une glycémie de 3 à 6 g/L confirmée (ces valeurs sont courantes en mmol/L) ; remise à zéro à chaque saisie
+  const [glucoseUnitConfirmed, setGlucoseUnitConfirmed] = useState(false);
+
   // Texte en cours de frappe dans les champs de poids : appliqué seulement quand il est validé
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const hasUnconfirmedPortion = meal.items.some((item) => {
@@ -132,7 +136,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
     selectedSlot,
     currentGlucoseNum,
     activityLevel,
-    { insulinOnBoard, glucoseTrend: cgmTrend, unconfirmedPortion: hasUnconfirmedPortion, unverifiedFoods, pendingReview }
+    { insulinOnBoard, glucoseTrend: cgmTrend, unconfirmedPortion: hasUnconfirmedPortion, unverifiedFoods, pendingReview, glucoseUnitConfirmed }
   );
 
   // Détection clinique d'hypoglycémie et prudence basse (<0.70 g/L ou <70 mg/dL), toujours
@@ -219,6 +223,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
       if (reading && typeof reading.glucose === 'number' && !reading.isSimulation) {
         setCurrentGlucoseInput(String(reading.glucose));
         setCgmTrend(reading.trend);
+        setGlucoseUnitConfirmed(true);
         setCgmFeedback({
           type: 'success',
           message: language === 'ar'
@@ -896,6 +901,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                 onChange={(e) => {
                   setCurrentGlucoseInput(e.target.value);
                   setCgmTrend(undefined);
+                  setGlucoseUnitConfirmed(false);
                 }}
                 className="w-20 px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-white text-xs font-bold text-center outline-none focus:border-emerald-400"
               />
@@ -941,7 +947,8 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
             </div>
           )}
 
-          {displayedGlucose !== undefined && (
+          {/* Dose bloquée : aucune correction chiffrée à l'écran, seulement l'alerte de glycémie basse */}
+          {displayedGlucose !== undefined && (!isValidationBlocked || isCautionLow) && (
             <div className="mt-2.5 pt-2 border-t border-white/10 flex flex-col gap-2 text-xs">
               {isHypoglycemia ? (
                 <div className="p-3.5 rounded-xl bg-rose-950/90 border-2 border-rose-500 text-white space-y-2 animate-in fade-in">
@@ -1055,6 +1062,28 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                     ? (language === 'ar' ? 'تأكيد معاملاتي' : 'Confirmer mes ratios')
                     : (language === 'ar' ? 'تصحيح الملف العلاجي' : 'Corriger mon profil thérapeutique')}
                 </button>
+              )}
+              {bolusCalculation.blockReason === 'unconfirmed_glucose' && currentGlucoseNum !== undefined && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentGlucoseInput(String(mmolToGramsPerLitre(currentGlucoseNum)))}
+                    className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {language === 'ar'
+                      ? `mmol/L : استعمل ${mmolToGramsPerLitre(currentGlucoseNum)} g/L`
+                      : `C’est en mmol/L : utiliser ${mmolToGramsPerLitre(currentGlucoseNum)} g/L`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGlucoseUnitConfirmed(true)}
+                    className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {language === 'ar'
+                      ? `نعم، القيمة ${currentGlucoseNum} g/L`
+                      : `Mon lecteur affiche bien ${currentGlucoseNum} g/L`}
+                  </button>
+                </div>
               )}
               {bolusCalculation.isCapped && bolusCalculation.unclampedTotalBolus && (
                 <p className="mt-1 text-[10px] text-amber-300 font-semibold">

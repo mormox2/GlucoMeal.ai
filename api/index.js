@@ -4287,8 +4287,8 @@ async function lookupBarcodeProduct(barcode) {
           const brand = p.brands ? ` (${p.brands})` : "";
           const fullName = `${name}${brand}`.trim();
           const nutriments = p.nutriments || {};
-          const carbs100g = typeof nutriments.carbohydrates_100g === "number" ? nutriments.carbohydrates_100g : typeof nutriments["carbohydrates_value"] === "number" ? nutriments["carbohydrates_value"] : null;
-          if (carbs100g === null || !Number.isFinite(carbs100g) || carbs100g < 0) {
+          const carbs100g = typeof nutriments.carbohydrates_100g === "number" ? nutriments.carbohydrates_100g : p.nutrition_data_per === "100g" && typeof nutriments.carbohydrates_value === "number" ? nutriments.carbohydrates_value : null;
+          if (carbs100g === null || !Number.isFinite(carbs100g) || carbs100g < 0 || carbs100g > 100) {
             const missing = {
               status: 422,
               code: "CARBS_UNAVAILABLE",
@@ -4528,7 +4528,14 @@ app.post("/api/benchmark/evaluate", (req, res) => {
     res.status(500).json({ error: "Erreur lors de l\u2019\xE9valuation du benchmark", code: "SERVER_ERROR" });
   }
 });
-app.post("/api/benchmark/live-vision", limit("live-vision", 30, 60 * 1e3, "Trop de tests de vision."), async (req, res) => {
+var requireVisionBenchmark = (_req, res, next) => {
+  const isDeployed = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
+  if (isDeployed && process.env.ENABLE_VISION_BENCHMARK !== "1") {
+    return res.status(404).json({ error: "Test de vision d\xE9sactiv\xE9.", code: "BENCHMARK_DISABLED" });
+  }
+  next();
+};
+app.post("/api/benchmark/live-vision", requireVisionBenchmark, limit("live-vision", 5, 60 * 1e3, "Trop de tests de vision."), async (req, res) => {
   const startTime = Date.now();
   const { mealId, imageBase64 } = req.body || {};
   const targetMeal = [...TUNISIAN_DATASET, ...TUNISIAN_DATASET_100].find((m) => String(m.id) === String(mealId));

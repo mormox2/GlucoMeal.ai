@@ -228,22 +228,24 @@ export const HomeMealEntry: React.FC<HomeMealEntryProps> = ({
       </div>
 
       {/* Benchmark CTA */}
-      <div className="mt-8 p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 flex items-center justify-between">
-        <div>
-          <h4 className="text-xs font-bold text-amber-900">
-            {t('benchmark_cta_title')}
-          </h4>
-          <p className="text-xs text-amber-700/90 mt-0.5">
-            {t('benchmark_cta_desc')}
-          </p>
+      {import.meta.env.DEV && (
+        <div className="mt-8 p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 flex items-center justify-between">
+          <div>
+            <h4 className="text-xs font-bold text-amber-900">
+              {t('benchmark_cta_title')}
+            </h4>
+            <p className="text-xs text-amber-700/90 mt-0.5">
+              {t('benchmark_cta_desc')}
+            </p>
+          </div>
+          <button
+            onClick={onOpenBenchmark}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs shrink-0 transition-colors cursor-pointer"
+          >
+            {t('benchmark_cta_btn')}
+          </button>
         </div>
-        <button
-          onClick={onOpenBenchmark}
-          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs shrink-0 transition-colors cursor-pointer"
-        >
-          {t('benchmark_cta_btn')}
-        </button>
-      </div>
+      )}
     </div>
   );
 };

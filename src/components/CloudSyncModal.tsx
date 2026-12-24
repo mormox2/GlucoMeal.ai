@@ -121,7 +121,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
     setIsPulling(true);
     setStatusMessage(null);
-    const res = await pullDataFromCloud(inputCode);
+    const res = await pullDataFromCloud(inputCode, ({ newMeals, localMeals }) =>
+      window.confirm(
+        isAr
+          ? `سيُضاف ${newMeals} وجبة إلى ${localMeals} وجبة على هذا الجهاز دون حذف أي شيء. استورد ملفك أنت فقط : جرعات الوجبات المستوردة تُحتسب ضمن الإنسولين النشط. هل تريد المتابعة ؟`
+          : `${newMeals} repas seront ajoutés aux ${localMeals} repas de cet appareil, sans rien effacer. N’importez que votre propre dossier : les doses importées comptent dans l’insuline active. Continuer ?`
+      )
+    );
     setIsPulling(false);
 
     if (res.success) {
@@ -134,7 +140,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       if (onSyncComplete) onSyncComplete();
     } else {
       setStatusMessage({
-        text: res.message || (isAr ? 'رمز غير صالح أو لم يتم العثور على بيانات.' : 'Erreur.'),
+        text: res.cancelled && isAr ? 'أُلغي الاستيراد ولم يتغير شيء.' : res.message || (isAr ? 'رمز غير صالح أو لم يتم العثور على بيانات.' : 'Erreur.'),
         type: 'error',
       });
     }

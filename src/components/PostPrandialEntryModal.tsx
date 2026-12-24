@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { AnalyzedMeal, UserProfileDT1 } from '../types';
 import { evaluatePostPrandialResult, fetchCurrentCGMReading, loadCGMConfig } from '../utils/cgmService';
-import { interpretGlucoseInput } from '../utils/storage';
+import { interpretGlucoseInput, isAmbiguousGlucose, mmolToGramsPerLitre } from '../utils/storage';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface PostPrandialEntryModalProps {
@@ -36,6 +36,8 @@ export const PostPrandialEntryModal: React.FC<PostPrandialEntryModalProps> = ({
   const [glucoseInput, setGlucoseInput] = useState<string>(
     meal.post_prandial_glucose !== undefined ? String(meal.post_prandial_glucose) : ''
   );
+  // Une mesure déjà enregistrée ou lue par le capteur a une unité connue
+  const [unitConfirmed, setUnitConfirmed] = useState(meal.post_prandial_unit !== undefined);
   const [isReadingCGM, setIsReadingCGM] = useState(false);
   const [cgmFeedback, setCgmFeedback] = useState<{
     type: 'error' | 'warning' | 'success';
@@ -47,8 +49,11 @@ export const PostPrandialEntryModal: React.FC<PostPrandialEntryModalProps> = ({
 
   // Normalisation identique à l'écran de bolus : « 65 » dans un profil g/L = 0.65 g/L ;
   // une valeur ambiguë (ex. mmol/L) est refusée
-  const interpreted = interpretGlucoseInput(glucoseInput ? parseFloat(glucoseInput) : undefined, userProfile.glucoseUnit);
-  const isValidNumber = interpreted.status === 'ok';
+  const typedGlucose = glucoseInput ? parseFloat(glucoseInput) : undefined;
+  const interpreted = interpretGlucoseInput(typedGlucose, userProfile.glucoseUnit);
+  // 3 à 6 g/L sont aussi des valeurs courantes en mmol/L : une fausse hyperglycémie fausserait les ratios suggérés
+  const needsUnitConfirmation = isAmbiguousGlucose(typedGlucose, userProfile.glucoseUnit) && !unitConfirmed;
+  const isValidNumber = interpreted.status === 'ok' && !needsUnitConfirmation;
   const numVal = interpreted.status === 'ok' ? interpreted.value : NaN;
   const isInvalidInput = interpreted.status === 'invalid';
   const evaluation = isValidNumber
@@ -66,6 +71,7 @@ export const PostPrandialEntryModal: React.FC<PostPrandialEntryModalProps> = ({
       );
       if (reading && typeof reading.glucose === 'number' && !reading.isSimulation) {
         setGlucoseInput(String(reading.glucose));
+        setUnitConfirmed(true);
         setCgmFeedback({
           type: 'success',
           message: language === 'ar'
@@ -194,7 +200,10 @@ export const PostPrandialEntryModal: React.FC<PostPrandialEntryModalProps> = ({
                 step={userProfile.glucoseUnit === 'g/L' ? '0.05' : '1'}
                 placeholder={`ex : ${userProfile.glucoseUnit === 'g/L' ? '1.20' : '120'}`}
                 value={glucoseInput}
-                onChange={(e) => setGlucoseInput(e.target.value)}
+                onChange={(e) => {
+                  setGlucoseInput(e.target.value);
+                  setUnitConfirmed(false);
+                }}
                 autoFocus
                 className="flex-1 px-3 py-2.5 rounded-2xl border border-slate-300 text-sm font-bold text-slate-900 outline-none focus:border-emerald-600 text-center"
               />
@@ -208,6 +217,33 @@ export const PostPrandialEntryModal: React.FC<PostPrandialEntryModalProps> = ({
                   ? `تم تفسير القيمة ${glucoseInput} وتحويلها إلى ${interpreted.value} ${userProfile.glucoseUnit}.`
                   : `Valeur ${glucoseInput} interprétée et convertie en ${interpreted.value} ${userProfile.glucoseUnit}.`}
               </p>
+            )}
+            {needsUnitConfirmation && typedGlucose !== undefined && (
+              <div role="alert" className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-900 space-y-2">
+                <p className="font-semibold">
+                  {language === 'ar'
+                    ? `تحقق من وحدة جهازك : ${typedGlucose} mmol/L تساوي ${mmolToGramsPerLitre(typedGlucose)} g/L.`
+                    : `Vérifiez l’unité de votre lecteur : ${typedGlucose} mmol/L valent ${mmolToGramsPerLitre(typedGlucose)} g/L.`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGlucoseInput(String(mmolToGramsPerLitre(typedGlucose)))}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 font-bold cursor-pointer"
+                  >
+                    {language === 'ar'
+                      ? `mmol/L : استعمل ${mmolToGramsPerLitre(typedGlucose)} g/L`
+                      : `C’est en mmol/L : utiliser ${mmolToGramsPerLitre(typedGlucose)} g/L`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnitConfirmed(true)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 font-bold cursor-pointer"
+                  >
+                    {language === 'ar' ? `نعم، القيمة ${typedGlucose} g/L` : `Mon lecteur affiche bien ${typedGlucose} g/L`}
+                  </button>
+                </div>
+              </div>
             )}
             {isInvalidInput && (
               <p role="alert" className="text-[11px] text-rose-700 font-semibold">

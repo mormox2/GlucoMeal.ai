@@ -18,7 +18,8 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface LandingPageViewProps {
   onStartSignUp: () => void;
-  onStartLogin: () => void;
+  /** Absent quand les comptes ne sont pas disponibles : l'inscription crée alors un profil local */
+  onStartLogin?: () => void;
   onEnterAppDirectly: () => void;
   onOpenDoctorPortal?: () => void;
   onOpenInstallModal?: () => void;
@@ -111,19 +112,21 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <Download className="w-3.5 h-3.5 text-emerald-700" />
               <span className="hidden sm:inline">{t('landing_nav_install')}</span>
             </button>
-            <button
-              type="button"
-              onClick={onStartLogin}
-              className="text-xs font-semibold text-slate-700 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {t('landing_nav_login')}
-            </button>
+            {onStartLogin && (
+              <button
+                type="button"
+                onClick={onStartLogin}
+                className="text-xs font-semibold text-slate-700 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {t('landing_nav_login')}
+              </button>
+            )}
             <button
               type="button"
               onClick={onStartSignUp}
               className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              {t('landing_nav_signup')}
+              {onStartLogin ? t('landing_nav_signup') : isRtl ? 'إنشاء ملف' : 'Créer un profil'}
             </button>
           </div>
         </div>
@@ -509,7 +512,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               onClick={onStartSignUp}
               className="w-full sm:w-auto px-6 py-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
-              {t('landing_cta_btn_signup')}
+              {onStartLogin ? t('landing_cta_btn_signup') : t('landing_cta_signup')}
             </button>
 
             <button

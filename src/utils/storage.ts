@@ -81,6 +81,17 @@ export function saveMeals(meals: AnalyzedMeal[]): void {
 }
 
 /**
+ * Réunit deux historiques sans rien perdre, du plus récent au plus ancien. Pour un repas présent dans les
+ * deux, « preferred » l'emporte et l'autre complète ses champs manquants (ex. contrôle H+2).
+ */
+export function mergeMeals(preferred: AnalyzedMeal[], other: AnalyzedMeal[]): AnalyzedMeal[] {
+  const byId = new Map(other.map((meal) => [meal.id, meal]));
+  for (const meal of preferred) byId.set(meal.id, { ...byId.get(meal.id), ...meal });
+  const time = (meal: AnalyzedMeal) => Date.parse(meal.created_at || meal.timestamp || '') || 0;
+  return [...byId.values()].sort((a, b) => time(b) - time(a));
+}
+
+/**
  * Ajoute un repas validé en tête d'historique
  */
 export function saveSingleMeal(meal: AnalyzedMeal): AnalyzedMeal[] {
@@ -199,7 +210,8 @@ export function loadUserProfile(): UserProfileDT1 {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PROFILE);
     if (!raw) {
-      saveUserProfile(DEFAULT_USER_PROFILE);
+      // Écriture locale seulement : le profil par défaut ne doit jamais remplacer celui du compte cloud
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(DEFAULT_USER_PROFILE));
       return DEFAULT_USER_PROFILE;
     }
     const parsed = JSON.parse(raw);
@@ -309,6 +321,7 @@ export interface BolusCalculationOptions {
   unconfirmedPortion?: boolean; // Un poids tapé à la main n'est pas encore validé
   unverifiedFoods?: string[]; // Aliments dont les glucides ne sont pas connus
   pendingReview?: boolean; // Analyse de secours pas encore relue par l'utilisateur
+  glucoseUnitConfirmed?: boolean; // Glycémie lue par le capteur, ou unité confirmée (voir isAmbiguousGlucose)
 }
 
 /**
@@ -441,6 +454,27 @@ export function interpretGlucoseInput(
     }
   }
   return { status: 'invalid' };
+}
+
+const AMBIGUOUS_GLUCOSE_G_L = { min: 3, max: 6 };
+
+/**
+ * Vrai si une glycémie saisie dans un profil g/L peut aussi être une valeur courante en mmol/L :
+ * 5.5 mmol/L est normal (0.99 g/L), mais 5.5 g/L appellerait plus de 10 UI de correction.
+ * L'unité doit alors être confirmée avant toute dose.
+ */
+export function isAmbiguousGlucose(rawValue: number | undefined, unit: 'g/L' | 'mg/dL'): boolean {
+  return (
+    unit === 'g/L' &&
+    typeof rawValue === 'number' &&
+    rawValue >= AMBIGUOUS_GLUCOSE_G_L.min &&
+    rawValue <= AMBIGUOUS_GLUCOSE_G_L.max
+  );
+}
+
+/** Équivalent en g/L d'une glycémie en mmol/L. */
+export function mmolToGramsPerLitre(value: number): number {
+  return Number((value * 0.18).toFixed(2));
 }
 
 /**
@@ -578,6 +612,11 @@ export function calculatePersonalizedBolus(
     warnings.push(
       `⛔ Glycémie saisie (${currentGlucose}) ininterprétable en ${unit} (valeur en mmol/L ?) : aucune dose calculée. Ressaisissez la valeur en ${unit}.`
     );
+  } else if (isAmbiguousGlucose(currentGlucose, unit) && !options.glucoseUnitConfirmed) {
+    blockReason = 'unconfirmed_glucose';
+    warnings.push(
+      `⛔ Glycémie de ${currentGlucose} : vérifiez l'unité de votre lecteur. En mmol/L, elle vaut ${mmolToGramsPerLitre(currentGlucose!)} g/L et non ${currentGlucose} g/L. Aucune dose calculée sans confirmation.`
+    );
   } else if (isHypoglycemia) {
     blockReason = 'hypoglycemia';
     warnings.push(
@@ -677,11 +716,13 @@ export function importUserDataBackup(jsonContent: string): { success: boolean; c
       }
     }
     if (data.profile) {
-      // La configuration CGM locale est conservée (elle n'est jamais incluse dans une sauvegarde)
-      saveUserProfile({ ...data.profile, cgmConfig: loadUserProfile().cgmConfig });
+      // La configuration CGM locale est conservée (elle n'est jamais incluse dans une sauvegarde).
+      // Les ratios viennent d'un fichier : l'utilisateur doit les confirmer avant toute dose.
+      saveUserProfile({ ...data.profile, cgmConfig: loadUserProfile().cgmConfig, ratiosConfirmed: false });
     }
     if (Array.isArray(data.meals)) {
-      saveMeals(data.meals);
+      // Les repas du fichier s'ajoutent à ceux de l'appareil, sans les effacer
+      saveMeals(mergeMeals(loadSavedMeals(), data.meals));
       return { success: true, count: data.meals.length };
     }
     return { success: false, error: 'Structure de fichier JSON non valide.' };

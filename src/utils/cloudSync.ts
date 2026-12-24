@@ -1,6 +1,7 @@
-import { ProfileValidationIssue, UserProfileDT1 } from '../types';
+import { AnalyzedMeal, PatientCustomPortion, ProfileValidationIssue, UserProfileDT1 } from '../types';
 import {
   loadSavedMeals,
+  mergeMeals,
   saveMeals,
   loadUserProfile,
   saveUserProfile,
@@ -71,6 +72,8 @@ export async function pushDataToCloud(existingCode?: string): Promise<CloudSyncR
 
 export interface CloudPullResult {
   success: boolean;
+  /** Vrai si l'utilisateur a refusé l'import : rien n'a changé sur l'appareil */
+  cancelled?: boolean;
   message: string;
   record?: any;
   /** Profil thérapeutique reçu : jamais appliqué automatiquement, l'utilisateur doit le confirmer */
@@ -81,18 +84,34 @@ export interface CloudPullResult {
 
 /**
  * Récupère un dossier depuis un code de synchronisation.
- * Les repas et portions apprises sont restaurés ; le profil d'insuline reçu est seulement
+ * Les repas et portions apprises s'ajoutent à ceux de l'appareil, sans rien effacer. Si l'appareil a déjà
+ * des repas, « confirmImport » demande l'accord de l'utilisateur. Le profil d'insuline reçu est seulement
  * renvoyé pour confirmation explicite (voir applyIncomingProfile).
  */
-export async function pullDataFromCloud(syncCode: string): Promise<CloudPullResult> {
+export async function pullDataFromCloud(
+  syncCode: string,
+  confirmImport: (info: { newMeals: number; localMeals: number }) => boolean
+): Promise<CloudPullResult> {
   const res = await pullSyncCode(syncCode);
   if (!res.success || !res.record) {
     return { success: false, message: res.message };
   }
 
   const record = res.record;
-  if (Array.isArray(record.meals)) saveMeals(record.meals);
-  if (Array.isArray(record.learnedPortions)) savePatientCustomPortions(record.learnedPortions);
+  const receivedMeals: AnalyzedMeal[] = Array.isArray(record.meals) ? record.meals : [];
+  const localMeals = loadSavedMeals();
+  const localIds = new Set(localMeals.map((meal) => meal.id));
+  const newMeals = receivedMeals.filter((meal) => !localIds.has(meal.id)).length;
+  if (localMeals.length > 0 && !confirmImport({ newMeals, localMeals: localMeals.length })) {
+    return { success: false, cancelled: true, message: 'Import annulé : rien n’a été modifié.' };
+  }
+  saveMeals(mergeMeals(localMeals, receivedMeals));
+  if (Array.isArray(record.learnedPortions)) {
+    const localPortions = loadPatientCustomPortions();
+    const known = new Set(localPortions.map((portion) => portion.food_id));
+    const received = (record.learnedPortions as PatientCustomPortion[]).filter((portion) => !known.has(portion.food_id));
+    savePatientCustomPortions([...localPortions, ...received]);
+  }
   setStoredSyncCode(normalizeSyncCode(syncCode));
   localStorage.setItem(STORAGE_KEYS.LAST_SYNC_TIME, record.lastUpdated || new Date().toISOString());
 
@@ -101,7 +120,7 @@ export async function pullDataFromCloud(syncCode: string): Promise<CloudPullResu
 
   return {
     success: true,
-    message: `Dossier synchronisé ! (${record.meals?.length || 0} repas restaurés).`,
+    message: `Dossier importé : ${newMeals} repas ajouté(s), ${receivedMeals.length - newMeals} déjà présent(s).`,
     record,
     incomingProfile,
     incomingProfileIssues: incomingProfile ? validateTherapeuticProfile(incomingProfile) : undefined,

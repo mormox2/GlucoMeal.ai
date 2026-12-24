@@ -155,7 +155,17 @@ app.post('/api/benchmark/evaluate', (req, res) => {
 
 // Benchmark : inférence réelle sur une PHOTO du repas de référence, avec le même pipeline que
 // l'application (le modèle ne reçoit ni le nom, ni le poids, ni les ingrédients du plat).
-app.post('/api/benchmark/live-vision', limit('live-vision', 30, 60 * 1000, 'Trop de tests de vision.'), async (req, res) => {
+// Test de vision : outil de développement, sans écran en production. Il consomme le quota Gemini sans
+// connexion : fermé sur les déploiements, sauf activation explicite par ENABLE_VISION_BENCHMARK=1.
+const requireVisionBenchmark: express.RequestHandler = (_req, res, next) => {
+  const isDeployed = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+  if (isDeployed && process.env.ENABLE_VISION_BENCHMARK !== '1') {
+    return res.status(404).json({ error: 'Test de vision désactivé.', code: 'BENCHMARK_DISABLED' });
+  }
+  next();
+};
+
+app.post('/api/benchmark/live-vision', requireVisionBenchmark, limit('live-vision', 5, 60 * 1000, 'Trop de tests de vision.'), async (req, res) => {
   const startTime = Date.now();
   const { mealId, imageBase64 } = req.body || {};
   const targetMeal = [...TUNISIAN_DATASET, ...TUNISIAN_DATASET_100].find((m) => String(m.id) === String(mealId));

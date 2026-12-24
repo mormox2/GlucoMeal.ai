@@ -9,7 +9,8 @@ import {
   getMaxBolusUnits,
   isChildProfile,
 } from '../utils/storage';
-import { getCurrentUser, onAuthChange, logoutUser, deleteAllCloudData, clearLocalCloudSession } from '../services/supabase';
+import { getCurrentUser, onAuthChange, deleteAllCloudData, clearLocalCloudSession, isCloudConfigured } from '../services/supabase';
+import { countUnsavedData, logoutAndClearDevice, uploadUnsavedMeals } from '../utils/accountSession';
 import { ConsentState, updateConsent } from '../utils/consent';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -40,7 +41,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [profileIssues, setProfileIssues] = useState<ProfileValidationIssue[]>([]);
   const [isPolicyOpen, setIsPolicyOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const cloudActive = isCloudConfigured && Boolean(consent?.cloudSync);
 
   const handleConsentToggle = (changes: { cloudSync?: boolean; analytics?: boolean }) => {
     const updated = updateConsent(changes);
@@ -94,15 +97,71 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   }, [propProfile, currentProfile]);
 
   const handleLogout = async () => {
-    try {
-      await logoutUser();
-      setCurrentUserEmail(null);
+    // Profil local portant un e-mail, sans compte connecté : rien n'est dans le cloud, on ne supprime rien
+    if (!getCurrentUser()?.email) {
       const cleared = { ...formData, parentEmail: undefined };
+      setCurrentUserEmail(null);
       setFormData(cleared);
       onSave(cleared);
       onClose();
+      return;
+    }
+    setIsLoggingOut(true);
+    setDeleteError(null);
+    const isAr = language === 'ar';
+    try {
+      let unsaved = await countUnsavedData();
+      if (
+        unsaved.verified &&
+        unsaved.unsavedMeals > 0 &&
+        cloudActive &&
+        window.confirm(
+          isAr
+            ? `${unsaved.unsavedMeals} وجبة على هذا الجهاز غير محفوظة في حسابك. هل تريد إرسالها إلى حسابك قبل تسجيل الخروج ؟`
+            : `Repas de cet appareil absents de votre compte : ${unsaved.unsavedMeals}. Les envoyer dans votre compte avant la déconnexion ?`
+        )
+      ) {
+        await uploadUnsavedMeals();
+        unsaved = await countUnsavedData();
+      }
+      const lines = [
+        isAr
+          ? 'تسجيل الخروج يحذف من هذا الجهاز وجباتك وملفك العلاجي وإعدادات المستشعر. ما هو محفوظ في حسابك يبقى فيه.'
+          : 'Se déconnecter retire de cet appareil vos repas, votre profil et la configuration du capteur. Ce qui est sauvegardé dans votre compte y reste.',
+      ];
+      if (!unsaved.verified) {
+        lines.push(
+          isAr
+            ? `⚠️ تعذّر التحقق من حسابك : قد تفقد ${unsaved.unsavedMeals} وجبة نهائياً.`
+            : `⚠️ Votre compte n’a pas pu être vérifié : ${unsaved.unsavedMeals} repas pourraient être perdus définitivement.`
+        );
+      } else {
+        if (unsaved.unsavedMeals > 0) {
+          lines.push(
+            isAr
+              ? `⚠️ ${unsaved.unsavedMeals} وجبة غير محفوظة في حسابك وستُفقد نهائياً. لحفظها : ألغِ ثم صدّر نسخة احتياطية من السجل.`
+              : `⚠️ Repas absents de votre compte, qui seraient perdus définitivement : ${unsaved.unsavedMeals}. Pour les garder : annulez, puis exportez une sauvegarde depuis l’Historique.`
+          );
+        }
+        if (unsaved.unsavedProfile) {
+          lines.push(
+            isAr
+              ? '⚠️ آخر تعديلات ملفك العلاجي غير محفوظة في حسابك.'
+              : '⚠️ Les derniers réglages de votre profil ne sont pas dans votre compte.'
+          );
+        }
+      }
+      lines.push(isAr ? 'هل تريد المتابعة ؟' : 'Continuer ?');
+      if (!window.confirm(lines.join('\n\n'))) return;
+      await logoutAndClearDevice();
+      window.location.reload();
     } catch (err) {
       console.error('Erreur déconnexion:', err);
+      setDeleteError(
+        isAr ? 'تعذّر تسجيل الخروج. لم يُحذف شيء من هذا الجهاز.' : 'Déconnexion impossible. Rien n’a été retiré de cet appareil.'
+      );
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 
@@ -964,7 +1023,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <span className="text-[11px] text-slate-500 block truncate max-w-[220px] sm:max-w-xs">
                   {currentUserEmail
                     ? currentUserEmail
-                    : consent?.cloudSync
+                    : cloudActive
                       ? (language === 'ar' ? 'البيانات محفوظة على هذا الجهاز ومزامنة مع السحابة' : 'Données sur cet appareil, sauvegardées dans le cloud')
                       : (language === 'ar' ? 'البيانات محفوظة على هذا الجهاز فقط' : 'Données sur cet appareil uniquement')}
                 </span>
@@ -975,7 +1034,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                disabled={isLoggingOut}
+                className="disabled:opacity-50 px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{language === 'ar' ? 'تسجيل الخروج' : 'Se déconnecter'}</span>
@@ -983,7 +1043,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             ) : (
               <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{consent?.cloudSync ? (language === 'ar' ? 'حفظ سحابي مفعل' : 'Sauvegarde cloud active') : (language === 'ar' ? 'بدون حفظ سحابي' : 'Sans sauvegarde cloud')}</span>
+                <span>{cloudActive ? (language === 'ar' ? 'حفظ سحابي مفعل' : 'Sauvegarde cloud active') : (language === 'ar' ? 'بدون حفظ سحابي' : 'Sans sauvegarde cloud')}</span>
               </div>
             )}
           </div>
@@ -993,15 +1053,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <span className="font-bold text-slate-800 block text-xs">
               {language === 'ar' ? 'الخصوصية' : 'Confidentialité'}
             </span>
-            <label className="flex items-center justify-between gap-3 text-[11px] text-slate-700">
-              <span>{language === 'ar' ? 'الحفظ السحابي (Supabase)' : 'Sauvegarde cloud (Supabase)'}</span>
-              <input
-                type="checkbox"
-                checked={Boolean(consent?.cloudSync)}
-                onChange={(e) => handleConsentToggle({ cloudSync: e.target.checked })}
-                className="w-4 h-4 accent-emerald-600"
-              />
-            </label>
+            {isCloudConfigured && (
+              <label className="flex items-center justify-between gap-3 text-[11px] text-slate-700">
+                <span>{language === 'ar' ? 'الحفظ السحابي (Supabase)' : 'Sauvegarde cloud (Supabase)'}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(consent?.cloudSync)}
+                  onChange={(e) => handleConsentToggle({ cloudSync: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+              </label>
+            )}
             <label className="flex items-center justify-between gap-3 text-[11px] text-slate-700">
               <span>{language === 'ar' ? 'قياس الزيارات المجهول (Vercel Analytics)' : 'Mesure d’audience anonyme (Vercel Analytics)'}</span>
               <input

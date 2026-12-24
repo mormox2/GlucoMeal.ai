@@ -151,15 +151,17 @@ export async function lookupBarcodeProduct(barcode: string) {
           const fullName = `${name}${brand}`.trim();
 
           const nutriments = p.nutriments || {};
+          // « carbohydrates_value » est la valeur telle que saisie, parfois par portion : elle ne sert que
+          // si la fiche la déclare pour 100 g
           const carbs100g =
             typeof nutriments.carbohydrates_100g === 'number'
               ? nutriments.carbohydrates_100g
-              : typeof nutriments['carbohydrates_value'] === 'number'
-              ? nutriments['carbohydrates_value']
+              : p.nutrition_data_per === '100g' && typeof nutriments.carbohydrates_value === 'number'
+              ? nutriments.carbohydrates_value
               : null;
 
           // Pas de valeur glucidique publiée : on ne devine pas
-          if (carbs100g === null || !Number.isFinite(carbs100g) || carbs100g < 0) {
+          if (carbs100g === null || !Number.isFinite(carbs100g) || carbs100g < 0 || carbs100g > 100) {
             const missing: BarcodeLookupError = {
               status: 422,
               code: 'CARBS_UNAVAILABLE',
