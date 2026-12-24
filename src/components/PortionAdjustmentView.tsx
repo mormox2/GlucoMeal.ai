@@ -723,7 +723,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
     </div>
 
     {/* Right Column: Sticky Bolus Calculator & Clinical Alerts on Tablet/Desktop */}
-    <div className="md:col-span-5 space-y-5 md:sticky md:top-20">
+    <div className="md:col-span-5 space-y-5 md:sticky md:top-30">
       {/* Therapeutic Bolus Calculator (Ratio I:C & Correction) */}
       <div className="p-5 rounded-3xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-lg border border-slate-700/60">
         <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
