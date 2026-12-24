@@ -22,6 +22,7 @@ export function fold(input: string): string {
 // aliment, la portion standard est celle de la base (default_portion_g).
 const DESCRIPTION_PORTIONS_G: Record<string, number> = {
   'fec-07': 220, // semoule de couscous
+  'fec-08': 250, // assiette de makrouna ou de pâtes
   'fec-11': 150, // frites
   'plat-03': 350, // lablabi
   'plat-07': 270, // makrouna en sauce

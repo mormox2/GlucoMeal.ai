@@ -175,6 +175,8 @@ describe('Lecture des quantités', () => {
 
   it('prend la portion de la base sauf règle propre aux descriptions', () => {
     expect(standardPortionG(findFoodMatch('Couscous')!.item)).toBe(220);
+    expect(standardPortionG(findFoodMatch('Makrouna')!.item)).toBe(250);
+    expect(standardPortionG(findFoodMatch('Pâtes cuites')!.item)).toBe(250);
     expect(standardPortionG(findFoodMatch('Riz')!.item)).toBe(180);
   });
 });

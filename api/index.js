@@ -3756,6 +3756,8 @@ function fold(input) {
 var DESCRIPTION_PORTIONS_G = {
   "fec-07": 220,
   // semoule de couscous
+  "fec-08": 250,
+  // assiette de makrouna ou de pâtes
   "fec-11": 150,
   // frites
   "plat-03": 350,
