@@ -188,7 +188,7 @@ export function parseTextLocally(input: string): MealAnalysis | null {
   // « pomme de terre » n'est pas une pomme
   if (matches(q, APPLE) && !matches(q, POTATO)) {
     consumed.push(APPLE);
-    add(140, { name_fr: 'Pomme', name_ar: 'تفاح', category: 'fruits_legumes', carbs_per_100g: 12 });
+    addStandard('div-18');
   }
   if (has(DATES)) add(35, dbItem('div-01'), { fr: 'Dattes Deglet Nour (3 dattes)', ar: 'دقلة النور (3 تمرات)' });
 

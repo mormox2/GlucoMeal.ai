@@ -836,6 +836,22 @@ var TUNISIAN_FOOD_DATABASE = [
     glycemic_load: 2
   },
   {
+    id: "div-18",
+    name_fr: "Pomme",
+    name_ar: "\u062A\u0641\u0627\u062D",
+    name_tn: "Toffah",
+    aliases: ["pommes", "pomme verte", "pomme rouge", "pomme crue", "\u062A\u0641\u0627\u062D\u0629", "\u062A\u0641\u0627\u062D\u0627\u062A"],
+    category: "fruits_legumes",
+    carbs_per_100g: 11.3,
+    protein_per_100g: 0.3,
+    fat_per_100g: 0.2,
+    fiber_per_100g: 2,
+    default_portion_g: 140,
+    source: "CIQUAL",
+    confidence_base: "high",
+    serving_unit_description: "1 pomme moyenne avec la peau (140 g \u2248 16 g glucides)"
+  },
+  {
     id: "div-09",
     name_fr: "Biscuits Carr\xE9 Sa\xEFda (Petit Beurre tunisien)",
     name_ar: "\u0628\u0633\u0643\u0648\u064A\u062A \u0633\u064A\u062F\u0629 \u0627\u0644\u062A\u0642\u0644\u064A\u062F\u064A",
@@ -1534,6 +1550,7 @@ var TUNISIAN_FOOD_DATABASE = [
     name_fr: "Jus Nectar d'orange Diva / D\xE9lice",
     name_ar: "\u0639\u0635\u064A\u0631 \u0628\u0631\u062A\u0642\u0627\u0644 \u062F\u064A\u0641\u0627 \u0623\u0648 \u062F\u064A\u0644\u064A\u0633",
     name_tn: "Jus Diva bourtoukel",
+    aliases: ["jus d'orange", "jus d'orange frais", "jus d'orange press\xE9", "orange press\xE9e", "\u0639\u0635\u064A\u0631 \u062A\u0634\u064A\u0646\u0629"],
     category: "boissons",
     carbs_per_100g: 11,
     protein_per_100g: 0.5,
@@ -3100,6 +3117,10 @@ function negatedTokens(folded) {
   });
   return negated;
 }
+var EXACT_ONLY_ITEM = "div-18";
+var EXACT_ONLY_PHRASES = new Set(
+  ["jus d'orange", "jus d'orange frais", "jus d'orange press\xE9", "orange press\xE9e", "\u0639\u0635\u064A\u0631 \u062A\u0634\u064A\u0646\u0629"].map(foldForMatching)
+);
 var matchCandidatesCache = null;
 var COOKED_IN = /\s(?:cuite?|mijotée?)\s+(?:dans|au)\s/i;
 var COOKED_IN_DERJA = /\sfel\s/i;
@@ -3130,6 +3151,7 @@ function getMatchCandidates() {
         item,
         phrase,
         core: significantTokens(phrase).filter((t) => !MATCH_GENERIC_WORDS.has(t)),
+        exactOnly: item.id === EXACT_ONLY_ITEM || EXACT_ONLY_PHRASES.has(phrase),
         primary
       });
     }
@@ -3148,7 +3170,7 @@ function findFoodMatch(query) {
   const qNegated = negatedTokens(q);
   let best;
   for (const candidate of getMatchCandidates()) {
-    const { phrase, core, item, primary } = candidate;
+    const { phrase, core, item, exactOnly, primary } = candidate;
     const phraseNegated = negatedTokens(phrase);
     if (core.some((t) => qNegated.has(t) && !phraseNegated.has(t))) continue;
     const coreLength = core.join("").length;
@@ -3158,6 +3180,8 @@ function findFoodMatch(query) {
     if (phrase === q) {
       score = 1e3 + bonus;
       quality = "exact";
+    } else if (exactOnly) {
+      continue;
     } else if (containsPhrase(q, phrase) && namesTheFood(q, phrase) && // Un mot entre parenthèses (« au miel », « blanc », « Sfax ») ne désigne l'aliment qu'en tête du nom
     (primary || ARABIC_SCRIPT.test(phrase) || q.startsWith(`${phrase} `))) {
       score = 410 + coreLength + bonus;
@@ -3770,9 +3794,7 @@ var DESCRIPTION_PORTIONS_G = {
   // poulet mijoté
   "div-17": 100,
   // légumes de couscous
-  "viande-agneau-couscous": 120,
-  "ind-14": 250
-  // jus d'orange
+  "viande-agneau-couscous": 120
 };
 function standardPortionG(food) {
   return DESCRIPTION_PORTIONS_G[food.id] ?? food.default_portion_g;
@@ -4240,7 +4262,7 @@ function parseTextLocally(input) {
   else if (has(ORANGE)) addStandard("div-02");
   if (matches(q, APPLE) && !matches(q, POTATO)) {
     consumed.push(APPLE);
-    add(140, { name_fr: "Pomme", name_ar: "\u062A\u0641\u0627\u062D", category: "fruits_legumes", carbs_per_100g: 12 });
+    addStandard("div-18");
   }
   if (has(DATES)) add(35, dbItem("div-01"), { fr: "Dattes Deglet Nour (3 dattes)", ar: "\u062F\u0642\u0644\u0629 \u0627\u0644\u0646\u0648\u0631 (3 \u062A\u0645\u0631\u0627\u062A)" });
   if (items.length === 0) return null;

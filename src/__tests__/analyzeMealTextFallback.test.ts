@@ -46,7 +46,7 @@ describe('POST /api/analyze-meal (texte) quand l’IA ne reconnaît rien', () =>
   it('utilise l’analyse locale comme second avis', async () => {
     const { status, data } = await analyzeText('2 tranches de pain + omelette + une pomme');
     expect(status).toBe(200);
-    expect(data.items.map((i: any) => i.food_id ?? i.name_fr)).toEqual(['fec-01', 'Pomme']);
+    expect(data.items.map((i: any) => i.food_id ?? i.name_fr)).toEqual(['fec-01', 'div-18']);
     expect(data.overall_confidence).toBe('medium');
   });
 
