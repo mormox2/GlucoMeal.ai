@@ -13,9 +13,11 @@ import {
 } from '../storage';
 import { AnalyzedMeal, UserProfileDT1 } from '../../types';
 
+const CONFIGURED_PROFILE: UserProfileDT1 = { ...DEFAULT_USER_PROFILE, ratiosConfirmed: true };
+
 describe('Calculateur de Bolus & Plafond de Sécurité (DT1)', () => {
   const baseProfile: UserProfileDT1 = {
-    ...DEFAULT_USER_PROFILE,
+    ...CONFIGURED_PROFILE,
     glucoseUnit: 'g/L',
     targetGlucose: 1.0,
     isf: 0.4,
@@ -158,7 +160,7 @@ describe('Validation et Nettoyage du Profil Thérapeutique (sanitizeUserProfile)
 
 describe('Blocages de sécurité du bolus (hypoglycémie, profil, saisies invalides)', () => {
   const glProfile: UserProfileDT1 = {
-    ...DEFAULT_USER_PROFILE,
+    ...CONFIGURED_PROFILE,
     glucoseUnit: 'g/L',
     targetGlucose: 1.0,
     isf: 0.4,
@@ -237,7 +239,7 @@ describe('Bornes cliniques du profil (validateTherapeuticProfile / saveUserProfi
 
   it('détecte les incohérences d’unité de la cible et de l’ISF', () => {
     const issues = validateTherapeuticProfile({
-      ...DEFAULT_USER_PROFILE,
+      ...CONFIGURED_PROFILE,
       glucoseUnit: 'mg/dL',
       targetGlucose: 1.0,
       isf: 0.4,
@@ -246,7 +248,7 @@ describe('Bornes cliniques du profil (validateTherapeuticProfile / saveUserProfi
   });
 
   it('refuse d’enregistrer un profil hors bornes', () => {
-    const issues = saveUserProfile({ ...DEFAULT_USER_PROFILE, icRatios: { ...DEFAULT_USER_PROFILE.icRatios, morning: 0.5 } });
+    const issues = saveUserProfile({ ...CONFIGURED_PROFILE, icRatios: { ...DEFAULT_USER_PROFILE.icRatios, morning: 0.5 } });
     expect(issues).toHaveLength(1);
     expect(issues[0].slot).toBe('morning');
   });
@@ -276,7 +278,7 @@ describe('Interprétation de la glycémie saisie (interpretGlucoseInput)', () =>
 
 describe('Insuline active, tendance CGM et plafond adapté', () => {
   const profile: UserProfileDT1 = {
-    ...DEFAULT_USER_PROFILE,
+    ...CONFIGURED_PROFILE,
     glucoseUnit: 'g/L',
     targetGlucose: 1.0,
     isf: 0.4,

@@ -73,14 +73,60 @@ const TABOUNA: Matcher = { words: ['tabouna'], arabic: ['طابون'] };
 const LABLABI: Matcher = { words: ['lablabi'], arabic: ['لبلابي'] };
 const OJJA: Matcher = { words: ['ojja'], arabic: ['عجة'] };
 const PASTA: Matcher = { words: ['makrouna', 'pates', 'pate', 'spaghetti'], arabic: ['مقرون'] };
-const BRIK: Matcher = { words: ['brik', 'brika'], arabic: ['بريك'] };
+const BRIK: Matcher = { words: ['brik', 'briks', 'brika'], arabic: ['بريك'] };
 const ORANGE_JUICE: Matcher = { phrases: ['jus d orange', 'jus orange'], arabic: ['عصير برتقال'] };
 const ORANGE: Matcher = { words: ['orange', 'oranges'], arabic: ['برتقال'] };
 const APPLE: Matcher = { words: ['pomme', 'pommes'], arabic: ['تفاح'] };
 const DATES: Matcher = { words: ['datte', 'dattes', 'tmar'], arabic: ['تمر'] };
 
+// « sans pain », « pas de légumes », « بلا خبز » : aliment à ne pas compter (« sans sucre » reste lu)
+const NEGATION =
+  /(?<= )(?:sans|ni|pas de|pas d|بدون|بلا|من غير) (?:(?:de|d|du|des|la|le|les|l) )?(pommes? de terre|(?:pain|khobz|خبز)(?: (?:tabouna|طابونة))?|(?!sucre |سكر )\S+)(?= )/g;
+
+// Mots qui ne désignent ni un aliment ni une quantité
+const FILLER = new Set(
+  (
+    'un une des de du la le les l d et avec a au aux en j ai je mange manger mangé bu boire pris prendre puis aussi ' +
+    'mon ma mes pour ce cette midi soir matin dejeuner diner repas petit petite grand grande moyen moyenne assiette ' +
+    'plat bol verre canette bouteille tasse portion part morceau morceaux tranche tranches bout bouts sauce rouge ' +
+    'complet sucre sans pas ni peu beaucoup ' +
+    'و صحن كاس طاسة قطعة طرف كليت شربت مع متاع صغير صغيرة كبير كبيرة في الغداء العشا سكر'
+  ).split(' ').map((word) => fold(word))
+);
+
+/** Ce qu'il reste de la phrase après les aliments reconnus : mots inconnus et quantités ignorées. */
+function leftovers(q: string, consumed: Matcher[]) {
+  let rest = ` ${q.replace(/[.,](?!\d)/g, ' ').replace(/\s+/g, ' ')} `;
+  const latin = consumed.flatMap((m) => [...(m.phrases || []), ...(m.words || [])]).sort((a, b) => b.length - a.length);
+  for (const term of latin) rest = rest.split(` ${term} `).join(' ');
+  const roots = consumed.flatMap((m) => m.arabic || []);
+  const tokens = rest.split(' ').filter((t) => t && !roots.some((root) => t.includes(root)) && !FILLER.has(t));
+  return {
+    unknown: tokens.filter((t) => !/\d/.test(t)),
+    numbers: tokens.filter((t) => /\d/.test(t)),
+  };
+}
+
+const NUMBER_WORDS = new Set(
+  ['deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'double', 'demi', 'moitie', 'زوز', 'ثلاثة', 'نصف'].map((w) => fold(w))
+);
+
 export function parseTextLocally(input: string): MealAnalysis | null {
-  const q = fold(input);
+  const original = fold(input).replace(/[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
+  const negated: string[] = [];
+  const q = ` ${original} `
+    .replace(NEGATION, (_match, food: string) => {
+      negated.push(food);
+      return '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+  const consumed: Matcher[] = [];
+  const has = (matcher: Matcher) => {
+    const found = matches(q, matcher);
+    if (found) consumed.push(matcher);
+    return found;
+  };
   const items: MealItem[] = [];
   const notes: string[] = [];
 
@@ -106,52 +152,74 @@ export function parseTextLocally(input: string): MealAnalysis | null {
   };
 
   // Boissons gazeuses (sucre rapide)
-  if (matches(q, SODA)) {
-    const isLight = matches(q, SODA_LIGHT);
-    const volume = extractDrinkVolumeMl(q) ?? (matches(q, BIG) ? 500 : matches(q, GLASS) ? 200 : 250);
+  if (has(SODA)) {
+    const isLight = has(SODA_LIGHT);
+    const volume = extractDrinkVolumeMl(q) ?? (has(BIG) ? 500 : has(GLASS) ? 200 : 250);
     add(volume, dbItem(isLight ? 'div-08' : 'div-07'), {
       fr: isLight ? `Boisson gazeuse sans sucre (${volume} ml)` : `Boisson gazeuse sucrée (${volume} ml)`,
       ar: isLight ? 'ڤازوزة لايت / بدون سكر' : 'ڤازوزة',
     });
   }
 
-  if (matches(q, COUSCOUS)) add(220, dbItem('fec-07'));
-  const hasChicken = matches(q, CHICKEN);
+  if (has(COUSCOUS)) add(220, dbItem('fec-07'));
+  const hasChicken = has(CHICKEN);
   if (hasChicken) add(120, dbItem('div-16'));
-  if (matches(q, VEGETABLES)) add(100, dbItem('div-17'));
-  if (!hasChicken && matches(q, LAMB)) add(120, dbItem('viande-agneau-couscous'));
+  if (has(VEGETABLES)) add(100, dbItem('div-17'));
+  if (!hasChicken && has(LAMB)) add(120, dbItem('viande-agneau-couscous'));
+  // « لحم دجاجة », « viande de poulet » : la viande est celle du poulet
+  if (hasChicken) consumed.push({ words: ['viande'], arabic: ['لحم'] });
 
-  if (matches(q, FRIES)) add(150, dbItem('fec-11'));
-  else if (matches(q, POTATO)) add(150, dbItem('fec-10'));
+  if (has(FRIES)) add(150, dbItem('fec-11'));
+  else if (has(POTATO)) add(150, dbItem('fec-10'));
 
-  const hasLablabi = matches(q, LABLABI);
-  if (matches(q, BREAD)) {
+  const hasLablabi = has(LABLABI);
+  if (has(BREAD)) {
     const countMatch = q.match(/(\d+)\s?(tranche|tranches|morceau|morceaux|bout|bouts)(?=\s|$)/);
+    const isTabouna = has(TABOUNA);
     if (hasLablabi && !countMatch) {
       // Le lablabi complet contient déjà son pain trempé : pas de double comptage
       notes.push('Pain du lablabi déjà inclus dans le plat.');
     } else {
       const count = countMatch ? Math.min(10, parseInt(countMatch[1], 10)) : 2;
-      add(count * 35, dbItem(matches(q, TABOUNA) ? 'fec-04' : 'fec-01'));
+      if (countMatch) consumed.push({ words: [countMatch[1], countMatch[0]] });
+      add(count * 35, dbItem(isTabouna ? 'fec-04' : 'fec-01'));
     }
   }
 
   if (hasLablabi) add(350, dbItem('plat-03'));
-  if (matches(q, OJJA)) add(220, dbItem('plat-04'));
-  if (matches(q, PASTA)) add(270, dbItem('plat-07'));
-  if (matches(q, BRIK)) add(80, dbItem('plat-12'));
+  if (has(OJJA)) add(220, dbItem('plat-04'));
+  if (has(PASTA)) add(270, dbItem('plat-07'));
+  if (has(BRIK)) add(80, dbItem('plat-12'));
 
-  if (matches(q, ORANGE_JUICE)) add(250, dbItem('ind-14'));
-  else if (matches(q, ORANGE)) add(150, dbItem('div-02'));
+  if (has(ORANGE_JUICE)) add(250, dbItem('ind-14'));
+  else if (has(ORANGE)) add(150, dbItem('div-02'));
   // « pomme de terre » n'est pas une pomme
   if (matches(q, APPLE) && !matches(q, POTATO)) {
+    consumed.push(APPLE);
     add(140, { name_fr: 'Pomme', name_ar: 'تفاح', category: 'fruits_legumes', carbs_per_100g: 12 });
   }
-  if (matches(q, DATES)) add(35, dbItem('div-01'), { fr: 'Dattes Deglet Nour (3 dattes)', ar: 'دقلة النور (3 تمرات)' });
+  if (has(DATES)) add(35, dbItem('div-01'), { fr: 'Dattes Deglet Nour (3 dattes)', ar: 'دقلة النور (3 تمرات)' });
 
   if (items.length === 0) return null;
 
+  const volumeText = q.match(/(\d+(?:[.,]\d+)?)\s?(ml|cl|l)(?=\s|$)/);
+  if (volumeText && extractDrinkVolumeMl(q) && matches(q, SODA)) {
+    consumed.push({ words: [volumeText[0], volumeText[1], volumeText[2]] });
+  }
+  const { unknown, numbers } = leftovers(q, consumed);
+  const quantities = [...numbers, ...unknown.filter((t) => NUMBER_WORDS.has(t))];
+  const unknownWords = unknown.filter((t) => !NUMBER_WORDS.has(t));
+
+  const reviewWarnings = ['Analyse IA indisponible : portions standard, vérifiez chaque aliment et son poids.'];
+  if (unknownWords.length) reviewWarnings.push(`Non reconnu, à ajouter à la main si c’est un aliment : ${unknownWords.join(', ')}.`);
+  if (quantities.length) reviewWarnings.push(`Quantité non prise en compte : ${quantities.join(', ')}. Corrigez le poids.`);
+  if (negated.length) reviewWarnings.push(`Non compté, comme demandé : ${negated.join(', ')}.`);
+  if (hasLablabi && negated.some((food) => /pain|khobz|خبز/.test(food))) {
+    reviewWarnings.push('Le lablabi standard contient du pain : ajustez son poids ou ses glucides.');
+  }
+
   return {
+    review_warnings: reviewWarnings,
     meal_name: input.slice(0, 60),
     items,
     total_carbs: items.reduce((sum, item) => sum + item.calculated_carbs, 0),

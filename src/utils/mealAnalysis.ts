@@ -27,6 +27,7 @@ export interface MealAnalysisResult {
   total_carbs: number;
   overall_confidence: ConfidenceLevel;
   confidence_score: number;
+  review_warnings?: string[];
 }
 
 function messageForStatus(status: number): string {
@@ -73,6 +74,7 @@ export function parseMealAnalysisResponse(data: any): MealAnalysisResult {
     total_carbs: totalCarbs,
     overall_confidence: confidence,
     confidence_score: isValidNumber(data.confidence_score) ? data.confidence_score : 50,
+    review_warnings: Array.isArray(data.review_warnings) ? data.review_warnings.map(String) : undefined,
   };
 }
 
@@ -149,6 +151,7 @@ export function toAnalyzedMeal(
     overall_confidence: result.overall_confidence,
     confidence_score: result.confidence_score,
     notes: result.notes,
+    review_warnings: result.review_warnings,
     items: result.items,
   };
 }

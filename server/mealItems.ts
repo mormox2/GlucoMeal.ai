@@ -1,9 +1,9 @@
 import { findFoodMatch, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
+import { PORTION_BOUNDS_G } from '../src/utils/portion';
 
 export type Confidence = 'high' | 'medium' | 'low';
 
-// Bornes de plausibilité d'une portion estimée par l'IA (en grammes)
-export const PORTION_BOUNDS_G = { min: 5, max: 1500 };
+export { PORTION_BOUNDS_G };
 
 export interface AiComponent {
   name_fr?: string;
@@ -26,6 +26,7 @@ export interface MealItem {
   original_ai_weight_g: number;
   is_corrected: boolean;
   notes?: string;
+  needs_carb_check?: boolean;
 }
 
 export interface MealAnalysis {
@@ -36,29 +37,22 @@ export interface MealAnalysis {
   total_carbs: number;
   overall_confidence: Confidence;
   confidence_score: number;
+  /** Points à relire avant toute dose (analyse de secours sans IA) */
+  review_warnings?: string[];
   /** Fournisseur et modèle d'IA qui ont produit l'analyse (traçabilité), absent pour l'analyse locale */
   ai_model?: string;
 }
 
+// Aliments pratiquement sans glucides, reconnus seulement en tête du nom (« cake au café » est un cake)
+const NEGLIGIBLE_CARBS_HEAD = /^(omelettes?|oeufs?|œufs?|thon|poisson|viande|poulet|agneau|huile|beurre|eau)(?=$|[\s,.'’])/i;
+
 /**
- * Estimation par mots-clés pour un aliment absent de la base. Les aliments concernés sont toujours
- * marqués en confiance 'low' pour que l'utilisateur vérifie la valeur avant de valider.
+ * Valeur proposée pour un aliment absent de la base : ~0 g pour les aliments qui n'en contiennent
+ * presque pas, sinon aucune (0 = à renseigner). Dans les deux cas l'utilisateur doit la confirmer
+ * avant qu'une dose soit calculée : aucune valeur de glucides n'est devinée.
  */
-export function estimateCarbsFallback(name: string): number {
-  const q = name.toLowerCase();
-  if (/sans sucre|light|z[ée]ro/.test(q)) return 5;
-  if (/^(sucre|sugar|سكر)/.test(q)) return 100;
-  if (/^(miel|عسل)/.test(q)) return 82;
-  if (/(^|[\s'’])(huile|beurre|eau|caf[ée]|th[ée]|thon|poisson|oeufs?|œufs?|omelettes?|fromage)(?=$|[\s,.'’])/.test(q)) return 1;
-  if (q.includes('pain') || q.includes('baguette') || q.includes('tabouna') || q.includes('mlawi')) return 48;
-  if (q.includes('riz') || q.includes('rouz') || q.includes('semoule') || q.includes('couscous')) return 28;
-  if (q.includes('pâte') || q.includes('pate') || q.includes('makrouna') || q.includes('nwasser')) return 24;
-  if (q.includes('pomme de terre') || q.includes('frite') || q.includes('batata')) return 22;
-  if (q.includes('pois chiche') || q.includes('lentille') || q.includes('fève') || q.includes('loubia')) return 18;
-  if (q.includes('viande') || q.includes('poulet') || q.includes('poisson') || q.includes('agneau') || q.includes('œuf')) return 1;
-  if (q.includes('sauce') || q.includes('tomate') || q.includes('légume') || q.includes('ojja')) return 5;
-  if (q.includes('sucre') || q.includes('gateau') || q.includes('makroudh') || q.includes('baklawa')) return 60;
-  return 15;
+function suggestCarbsPer100g(name: string): number {
+  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) ? 1 : 0;
 }
 
 function normalizeConfidence(value: unknown, fallback: Confidence): Confidence {
@@ -84,7 +78,7 @@ export function componentToItem(comp: AiComponent, idx: number, defaultConfidenc
     outOfBounds = true;
   }
 
-  const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : estimateCarbsFallback(name);
+  const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   const confidence: Confidence =
     isApproximate || outOfBounds ? 'low' : normalizeConfidence(comp.confidence, defaultConfidence);
 
@@ -101,6 +95,7 @@ export function componentToItem(comp: AiComponent, idx: number, defaultConfidenc
     confidence,
     original_ai_weight_g: weight,
     is_corrected: false,
+    needs_carb_check: matchedFood ? undefined : true,
     notes: outOfBounds ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.' : undefined,
   };
 }

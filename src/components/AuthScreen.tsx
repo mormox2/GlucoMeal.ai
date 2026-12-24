@@ -217,6 +217,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               updatedProfile = {
                 ...currentProfile,
                 ...remote.profile,
+                // La confirmation suit les ratios restaurés, pas ceux de cet appareil
+                ratiosConfirmed: remote.profile.ratiosConfirmed === true,
                 parentEmail: email.trim(),
               };
             }

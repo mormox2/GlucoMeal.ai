@@ -11,7 +11,6 @@ import {
   ArrowRight,
   Sparkles,
   Info,
-  Lightbulb,
   PlusCircle,
   X,
   Search,
@@ -54,6 +53,7 @@ import {
 import { recordPatientPortionCorrection } from '../utils/activeLearning';
 import { fetchCurrentCGMReading, loadCGMConfig } from '../utils/cgmService';
 import { scheduleH2Reminder } from '../utils/h2Reminder';
+import { PORTION_BOUNDS_G, parsePortionWeight, parseCarbsPer100g } from '../utils/portion';
 import { HealthySubstitutionsCard } from './HealthySubstitutionsCard';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -81,7 +81,6 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [foodSearchQuery, setFoodSearchQuery] = useState('');
-  const [appliedHabitPreset, setAppliedHabitPreset] = useState(false);
   const [isReadingCGM, setIsReadingCGM] = useState(false);
   const [cgmFeedback, setCgmFeedback] = useState<{
     type: 'error' | 'warning' | 'success';
@@ -103,7 +102,20 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
   // Tendance de la dernière lecture CGM : effacée dès que la glycémie est modifiée à la main
   const [cgmTrend, setCgmTrend] = useState<CGMReading['trend'] | undefined>(undefined);
 
+  // Texte en cours de frappe dans les champs de poids : appliqué seulement quand il est validé
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
+  const hasUnconfirmedPortion = meal.items.some((item) => {
+    const draft = weightDrafts[item.id];
+    return draft !== undefined && draft !== String(item.confirmed_weight_g || item.estimated_weight_g);
+  });
+
   const currentGlucoseNum = currentGlucoseInput ? parseFloat(currentGlucoseInput) : undefined;
+
+  const pendingReview = Boolean(meal.review_warnings?.length);
+
+  // Aliments absents de la base : leurs glucides doivent être renseignés avant toute dose
+  const [carbDrafts, setCarbDrafts] = useState<Record<string, string>>({});
+  const unverifiedFoods = meal.items.filter((item) => item.needs_carb_check).map((item) => item.name_fr);
 
   // Insuline encore active des bolus précédents (le repas en cours de modification est exclu)
   const insulinOnBoard = computeInsulinOnBoard(
@@ -120,7 +132,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
     selectedSlot,
     currentGlucoseNum,
     activityLevel,
-    { insulinOnBoard, glucoseTrend: cgmTrend }
+    { insulinOnBoard, glucoseTrend: cgmTrend, unconfirmedPortion: hasUnconfirmedPortion, unverifiedFoods, pendingReview }
   );
 
   // Détection clinique d'hypoglycémie et prudence basse (<0.70 g/L ou <70 mg/dL), toujours
@@ -231,51 +243,68 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
     }
   };
 
-  // Quick portion change helper
-  const handleAdjustWeight = (itemId: string, delta: number) => {
-    const updatedItems = meal.items.map((item) => {
-      if (item.id === itemId) {
-        const newWeight = Math.max(5, (item.confirmed_weight_g || item.estimated_weight_g) + delta);
-        const newCarbs = calculateCarbsDeterministically(newWeight, item.carbs_per_100g);
-        return {
-          ...item,
-          confirmed_weight_g: newWeight,
-          calculated_carbs: newCarbs,
-          is_corrected: true,
-        };
-      }
-      return item;
-    });
-
-    const newTotalCarbs = updatedItems.reduce((acc, it) => acc + it.calculated_carbs, 0);
+  const applyWeight = (itemId: string, weight: number) => {
+    const updatedItems = meal.items.map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            confirmed_weight_g: weight,
+            calculated_carbs: calculateCarbsDeterministically(weight, item.carbs_per_100g),
+            is_corrected: true,
+          }
+        : item
+    );
 
     onUpdateMeal({
       ...meal,
       items: updatedItems,
-      total_carbs: newTotalCarbs,
+      total_carbs: updatedItems.reduce((acc, it) => acc + it.calculated_carbs, 0),
     });
   };
 
-  const handleDirectWeightChange = (itemId: string, newWeight: number) => {
-    const validWeight = Math.max(5, newWeight || 0);
-    const updatedItems = meal.items.map((item) => {
-      if (item.id === itemId) {
-        const newCarbs = calculateCarbsDeterministically(validWeight, item.carbs_per_100g);
-        return {
-          ...item,
-          confirmed_weight_g: validWeight,
-          calculated_carbs: newCarbs,
-          is_corrected: true,
-        };
-      }
-      return item;
-    });
+  const discardWeightDraft = (itemId: string) => {
+    setWeightDrafts(({ [itemId]: _discarded, ...others }) => others);
+  };
 
-    const newTotalCarbs = updatedItems.reduce((acc, it) => acc + it.calculated_carbs, 0);
+  // Quick portion change helper
+  const handleAdjustWeight = (itemId: string, delta: number) => {
+    const item = meal.items.find((it) => it.id === itemId);
+    if (!item) return;
+    discardWeightDraft(itemId);
+    const current = item.confirmed_weight_g || item.estimated_weight_g;
+    applyWeight(itemId, Math.min(PORTION_BOUNDS_G.max, Math.max(PORTION_BOUNDS_G.min, current + delta)));
+  };
+
+  // Fin de saisie (sortie du champ ou Entrée) : une saisie implausible reste affichée et bloque la dose
+  const commitWeightDraft = (itemId: string) => {
+    const draft = weightDrafts[itemId];
+    const item = meal.items.find((it) => it.id === itemId);
+    if (draft === undefined || !item) return;
+    const weight = parsePortionWeight(draft);
+    if (weight === null) return;
+    discardWeightDraft(itemId);
+    if (weight !== (item.confirmed_weight_g || item.estimated_weight_g)) applyWeight(itemId, weight);
+  };
+
+  const confirmCarbs = (itemId: string, carbsPer100g: number) => {
+    const updatedItems = meal.items.map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            carbs_per_100g: carbsPer100g,
+            calculated_carbs: calculateCarbsDeterministically(
+              item.confirmed_weight_g || item.estimated_weight_g,
+              carbsPer100g
+            ),
+            needs_carb_check: false,
+            is_corrected: true,
+          }
+        : item
+    );
     onUpdateMeal({
       ...meal,
       items: updatedItems,
-      total_carbs: newTotalCarbs,
+      total_carbs: updatedItems.reduce((acc, it) => acc + it.calculated_carbs, 0),
     });
   };
 
@@ -315,33 +344,6 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
     });
     setIsAddModalOpen(false);
     setFoodSearchQuery('');
-  };
-
-  // Habit matching intelligence: check if this meal looks like a frequent habit
-  const isCouscous = meal.meal_name.toLowerCase().includes('couscous');
-  const showHabitSuggestion = isCouscous && !appliedHabitPreset;
-
-  const handleApplyHabit = () => {
-    // Habit: "Couscous maison habituel : 285g total ≈ 68g carbs"
-    const updatedItems = meal.items.map((item) => {
-      if (item.name_fr.toLowerCase().includes('couscous') || item.name_fr.toLowerCase().includes('semoule')) {
-        const habitWeight = 240;
-        return {
-          ...item,
-          confirmed_weight_g: habitWeight,
-          calculated_carbs: calculateCarbsDeterministically(habitWeight, item.carbs_per_100g),
-          is_corrected: true,
-        };
-      }
-      return item;
-    });
-    const newTotalCarbs = updatedItems.reduce((acc, it) => acc + it.calculated_carbs, 0);
-    onUpdateMeal({
-      ...meal,
-      items: updatedItems,
-      total_carbs: newTotalCarbs,
-    });
-    setAppliedHabitPreset(true);
   };
 
   const rawSearch = foodSearchQuery.toLowerCase().trim();
@@ -478,33 +480,24 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
           </div>
         </div>
 
-        {/* Habit matching helper */}
-        {showHabitSuggestion && (
-          <div className="mt-4 p-3 rounded-2xl bg-teal-50 border border-teal-200 flex items-start justify-between gap-3 animate-in fade-in">
-            <div className="flex items-start gap-2 text-xs text-teal-900">
-              <Lightbulb className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-              <div>
-                <strong>{language === 'ar' ? 'هذا الطبق يطابق وجبتك المعتادة :' : 'Ce plat ressemble à votre repas habituel :'}</strong>{' '}
-                {language === 'ar'
-                  ? 'كسكسي منزلي (المعتاد إجمالاً 285 غ، 65–70 غ كربوهيدرات).'
-                  : 'Couscous maison (habituellement 285 g total, 65–70 g de glucides).'}
-              </div>
-            </div>
+        {pendingReview && (
+          <div role="alert" className="mt-4 p-3 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs text-rose-900">
+            <p className="font-extrabold mb-1">
+              {language === 'ar' ? 'راجع هذه الوجبة قبل حساب الجرعة' : 'Relisez ce repas avant tout calcul de dose'}
+            </p>
+            <ul className="list-disc ps-4 space-y-0.5">
+              {meal.review_warnings?.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
             <button
-              onClick={handleApplyHabit}
-              className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shrink-0 cursor-pointer shadow-xs"
+              type="button"
+              onClick={() => onUpdateMeal({ ...meal, review_warnings: undefined })}
+              className="mt-2 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer"
             >
-              {language === 'ar' ? 'تطبيق حصتي المعتادة' : 'Appliquer ma portion habituelle'}
+              {language === 'ar' ? 'تحققت من الأطعمة والكميات' : 'J’ai vérifié les aliments et les portions'}
             </button>
           </div>
         )}
 
-        {appliedHabitPreset && (
-          <div className="mt-3 text-xs text-teal-700 font-semibold flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-            {language === 'ar' ? 'تم تطبيق الحصة المعتادة (240 غ سميد كسكسي).' : 'Portion habituelle appliquée (240 g semoule).'}
-          </div>
-        )}
       </div>
 
       {/* Detected Components List (The core interactive steppers) */}
@@ -541,6 +534,10 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
           {meal.items.map((item) => {
             const currentWeight = item.confirmed_weight_g || item.estimated_weight_g;
             const isCorrected = item.is_corrected;
+            const draft = weightDrafts[item.id];
+            const isDraftInvalid = draft !== undefined && parsePortionWeight(draft) === null;
+            const carbDraft = carbDrafts[item.id] ?? (item.carbs_per_100g > 0 ? String(item.carbs_per_100g) : '');
+            const typedCarbs = parseCarbsPer100g(carbDraft);
 
             return (
               <div
@@ -589,6 +586,34 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                       </span>
                     </div>
 
+                    {item.needs_carb_check && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center gap-2 text-xs text-rose-900">
+                        <span className="font-bold basis-full">
+                          {language === 'ar'
+                            ? 'غير موجود في القاعدة: أدخل الكربوهيدرات لكل 100 غ (من الملصق أو جدول)'
+                            : 'Aliment absent de la base : indiquez ses glucides pour 100 g (étiquette ou table)'}
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={carbDraft}
+                          placeholder="?"
+                          onChange={(e) => setCarbDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                          aria-label={language === 'ar' ? `كربوهيدرات ${item.name_ar || item.name_fr} لكل 100 غ` : `Glucides pour 100 g de ${item.name_fr}`}
+                          className="w-16 rounded-lg border border-rose-300 bg-white px-2 py-1 text-center font-extrabold outline-none"
+                        />
+                        <span>g / 100 g</span>
+                        <button
+                          type="button"
+                          disabled={typedCarbs === null}
+                          onClick={() => typedCarbs !== null && confirmCarbs(item.id, typedCarbs)}
+                          className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer disabled:bg-slate-400 disabled:cursor-not-allowed"
+                        >
+                          {language === 'ar' ? 'تأكيد' : 'Confirmer'}
+                        </button>
+                      </div>
+                    )}
+
                     {/* Learning feedback chip */}
                     {!isIngredientsCompact && isCorrected && (
                       <div className="mt-1 text-[11px] text-teal-800 font-medium bg-teal-50 px-2 py-0.5 rounded-md inline-block border border-teal-200/60">
@@ -619,10 +644,20 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                     {/* Direct weight input */}
                     <div className="flex items-center gap-1 px-2 py-1 bg-emerald-50 border border-emerald-200/80 rounded-xl min-w-20 justify-center">
                       <input
-                        type="number"
-                        value={currentWeight}
-                        onChange={(e) => handleDirectWeightChange(item.id, parseInt(e.target.value, 10))}
-                        className="w-12 bg-transparent text-center font-extrabold text-emerald-950 text-sm outline-none"
+                        type="text"
+                        inputMode="numeric"
+                        value={draft ?? String(currentWeight)}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setWeightDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                        onBlur={() => commitWeightDraft(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        aria-label={language === 'ar' ? `وزن ${item.name_ar || item.name_fr} بالغرام` : `Poids de ${item.name_fr} en grammes`}
+                        aria-invalid={isDraftInvalid}
+                        className={`w-12 bg-transparent text-center font-extrabold text-sm outline-none ${
+                          isDraftInvalid ? 'text-rose-700 underline decoration-rose-500' : 'text-emerald-950'
+                        }`}
                       />
                       <span className="text-xs font-semibold text-emerald-800">{language === 'ar' ? 'غ' : 'g'}</span>
                     </div>
@@ -696,7 +731,9 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                 {t('bolus_calculator_title')}
               </h3>
               <p className="text-[10px] text-slate-400">
-                {language === 'ar'
+                {!userProfile.ratiosConfirmed
+                  ? (language === 'ar' ? 'المعاملات غير مؤكدة بعد' : 'Ratios pas encore confirmés')
+                  : language === 'ar'
                   ? `الملف العلاجي النشط: 1 وحدة لكل ${userProfile?.icRatios?.[selectedSlot] ?? 10} غ من الكربوهيدرات`
                   : `Profil DT1 actif : 1 UI pour ${userProfile?.icRatios?.[selectedSlot] ?? 10} g de glucides`}
               </p>
@@ -1007,13 +1044,16 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                   ))}
                 </ul>
               )}
-              {bolusCalculation.blockReason === 'invalid_profile' && (
+              {(bolusCalculation.blockReason === 'invalid_profile' ||
+                bolusCalculation.blockReason === 'unconfirmed_profile') && (
                 <button
                   type="button"
                   onClick={onOpenProfileModal}
                   className="mt-2 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  {language === 'ar' ? 'تصحيح الملف العلاجي' : 'Corriger mon profil thérapeutique'}
+                  {bolusCalculation.blockReason === 'unconfirmed_profile'
+                    ? (language === 'ar' ? 'تأكيد معاملاتي' : 'Confirmer mes ratios')
+                    : (language === 'ar' ? 'تصحيح الملف العلاجي' : 'Corriger mon profil thérapeutique')}
                 </button>
               )}
               {bolusCalculation.isCapped && bolusCalculation.unclampedTotalBolus && (
