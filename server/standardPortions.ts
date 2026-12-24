@@ -106,12 +106,75 @@ export function hasOnlyNeutralWords(quantityText: string, foodNames = ''): boole
   return words(quantityText).every((word) => !asQuantity(word) && (NEUTRAL_WORDS.has(word) || names.has(word)));
 }
 
+const COUNT_WORDS = new Map(
+  Object.entries({
+    deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10,
+    zouz: 2, jouz: 2, زوز: 2, جوز: 2, ثلاثة: 3, ثلاث: 3, تلاثة: 3, اربعة: 4, اربع: 4, خمسة: 5, خمس: 5, ستة: 6,
+  }).map(([word, count]) => [fold(word), count])
+);
+const HALF_WORDS = wordSet('demi demie نصف نص');
+const PLATE_WORDS = wordSet('assiette assiettes plat plats portion portions صحن صحون');
+const PIECE_WORDS = wordSet('piece pieces unite unites كعبة كعبات');
+const TWO_PLATES = fold('صحنين');
+const MAX_COUNT = 10;
+
+// Aliments dont la portion de la base est une pièce ou une assiette entière : « deux briks » vaut deux portions.
+// « trois dattes » n'en vaut pas trois (la portion en compte déjà 3), ni « deux pains » (la portion est un morceau).
+const WHOLE_SERVING =
+  /^1 (?:grand )?(?:assiette|bol|plat|poêlon|brik|pot|orange|pomme|pièce|losange|beignet|galette|sandwich|makloub|chapati|baguette|œuf|merguez|boulette|côtelette|canette)(?= )/;
+
+/**
+ * Nombre de portions standard cité par la description (« deux assiettes », « une demi-assiette », « 2 briks »),
+ * ou undefined si la quantité dit autre chose (« trois morceaux », « deux grandes assiettes », « 300 g ») :
+ * le poids du modèle est alors gardé.
+ */
+export function standardPortionCount(quantityText: string, foodNames: string, food: FoodItem): number | undefined {
+  const singular = (word: string) => word.replace(/s$/, '');
+  const names = words(foodNames).map(singular);
+  const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
+  let count: number | undefined;
+  let hasPlate = false;
+  for (const word of words(quantityText)) {
+    const bare = word.replace(/^و/, '');
+    const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, '') : undefined;
+    let value: number | undefined;
+    if (HALF_WORDS.has(word)) value = 0.5;
+    else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660)));
+    else if (word === TWO_PLATES) {
+      value = 2;
+      hasPlate = true;
+    } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
+    else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
+
+    if (value !== undefined) {
+      // Deux nombres (« deux ou trois ») ou un nombre hors limites (« 250 ») : pas un simple compte
+      if (count !== undefined || !(value > 0 && value <= MAX_COUNT)) return undefined;
+      count = value;
+    } else if (PLATE_WORDS.has(word)) hasPlate = true;
+    // « une assiette et demie » n'est pas une demi-assiette
+    else if (word === 'et' || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return undefined;
+  }
+  return hasPlate || isWhole ? count : undefined;
+}
+
 /**
  * Quantités de la description qu'aucun aliment n'a reprises. S'il y en a, le modèle a pu en oublier une :
  * aucune portion standard ne doit alors être appliquée. Une reprise ne vaut que pour une quantité : dans
  * « deux briks et deux morceaux de pain », un seul « deux morceaux » laisse les briks à vérifier.
  */
 export function unclaimedQuantities(description: string, quantityTexts: string[]): string[] {
+  return matchQuantities(description, quantityTexts).unclaimed;
+}
+
+/**
+ * Quantités reprises par plus d'aliments que la description n'en cite : « deux assiettes de couscous et makrouna »
+ * ne dit pas s'il y a deux ou quatre assiettes. Les compter pour chaque aliment pourrait doubler la dose.
+ */
+export function sharedQuantities(description: string, quantityTexts: string[]): string[] {
+  return matchQuantities(description, quantityTexts).shared;
+}
+
+function matchQuantities(description: string, quantityTexts: string[]) {
   const claims = quantityTexts.flatMap(quantityGroups);
   const overlap = (group: string[], claim: string[]) => group.filter((quantity) => claim.includes(quantity)).length;
   const groups = quantityGroups(description);
@@ -127,5 +190,9 @@ export function unclaimedQuantities(description: string, quantityTexts: string[]
     pending.delete(group);
     used.add(claim);
   }
-  return groups.filter((group) => pending.has(group)).map((group) => group.join(' '));
+  const join = (group: string[]) => group.join(' ');
+  return {
+    unclaimed: groups.filter((group) => pending.has(group)).map(join),
+    shared: [...new Set(claims.filter((claim) => !used.has(claim)).map(join))],
+  };
 }

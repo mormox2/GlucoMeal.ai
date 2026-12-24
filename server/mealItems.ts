@@ -1,6 +1,6 @@
 import { findFoodMatch, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { PORTION_BOUNDS_G } from '../src/utils/portion';
-import { standardPortionG } from './standardPortions';
+import { standardPortionCount, standardPortionG } from './standardPortions';
 
 export type Confidence = 'high' | 'medium' | 'low';
 
@@ -30,6 +30,10 @@ export interface MealItem {
   is_corrected: boolean;
   notes?: string;
   needs_carb_check?: boolean;
+  /** D'où vient le poids quand il n'est pas une simple estimation (avis affiché sous l'aliment) */
+  portion_basis?: 'standard' | 'count' | 'out_of_bounds';
+  /** Nombre de portions standard comptées (portion_basis « count ») */
+  portion_count?: number;
 }
 
 export interface MealAnalysis {
@@ -66,22 +70,27 @@ function normalizeConfidence(value: unknown, fallback: Confidence): Confidence {
  * Convertit un composant renvoyé par l'IA en aliment du repas : les glucides sont toujours
  * calculés de façon déterministe à partir de la base. Un aliment absent ou approximatif de la base,
  * ou une portion hors bornes, est marqué en confiance faible.
- * useStandardPortion : l'utilisateur n'a pas indiqué de quantité. Le poids d'un aliment de la base est alors
- * sa portion standard et non l'estimation du modèle ; cette supposition n'est jamais en confiance élevée.
+ * portion : 'standard' si l'utilisateur n'a pas indiqué de quantité, 'counted' s'il en a indiqué une. Le poids d'un
+ * aliment de la base est alors sa portion standard, multipliée par le nombre d'assiettes ou de pièces cité, et non
+ * l'estimation du modèle ; il n'est jamais en confiance élevée. 'model' garde l'estimation du modèle.
  */
 export function componentToItem(
   comp: AiComponent,
   idx: number,
   defaultConfidence: Confidence,
-  useStandardPortion = false
+  portion: 'model' | 'standard' | 'counted' = 'model'
 ): MealItem {
   const name = (comp.name_fr || comp.name_ar || 'Aliment').toString().slice(0, 120);
   const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : undefined);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === 'prefix';
 
-  const isStandard = useStandardPortion && Boolean(matchedFood);
-  const rawWeight = isStandard ? standardPortionG(matchedFood!) : Number(comp.estimated_weight_g);
+  let count: number | undefined;
+  if (matchedFood && portion === 'standard') count = 1;
+  else if (matchedFood && portion === 'counted') {
+    count = standardPortionCount(String(comp.quantity_text ?? ''), `${comp.name_fr ?? ''} ${comp.name_ar ?? ''}`, matchedFood);
+  }
+  const rawWeight = matchedFood && count ? count * standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -92,7 +101,8 @@ export function componentToItem(
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   let confidence: Confidence =
     isApproximate || outOfBounds ? 'low' : normalizeConfidence(comp.confidence, defaultConfidence);
-  if (isStandard && confidence === 'high') confidence = 'medium';
+  if (count && confidence === 'high') confidence = 'medium';
+  const basis = outOfBounds ? 'out_of_bounds' : !count ? undefined : portion === 'standard' ? 'standard' : 'count';
 
   return {
     id: `item-${idx + 1}`,
@@ -108,11 +118,14 @@ export function componentToItem(
     original_ai_weight_g: weight,
     is_corrected: false,
     needs_carb_check: matchedFood ? undefined : true,
-    notes: outOfBounds
-      ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.'
-      : isStandard
-        ? 'Quantité non indiquée : portion standard, à ajuster à votre assiette.'
-        : undefined,
+    portion_basis: basis,
+    portion_count: basis === 'count' ? count : undefined,
+    notes:
+      basis === 'out_of_bounds'
+        ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.'
+        : basis === 'standard'
+          ? 'Quantité non indiquée : portion standard, à ajuster à votre assiette.'
+          : undefined,
   };
 }
 

@@ -3823,7 +3823,69 @@ function hasOnlyNeutralWords(quantityText, foodNames = "") {
   const names = new Set(words(foodNames));
   return words(quantityText).every((word) => !asQuantity(word) && (NEUTRAL_WORDS.has(word) || names.has(word)));
 }
+var COUNT_WORDS = new Map(
+  Object.entries({
+    deux: 2,
+    trois: 3,
+    quatre: 4,
+    cinq: 5,
+    six: 6,
+    sept: 7,
+    huit: 8,
+    neuf: 9,
+    dix: 10,
+    zouz: 2,
+    jouz: 2,
+    \u0632\u0648\u0632: 2,
+    \u062C\u0648\u0632: 2,
+    \u062B\u0644\u0627\u062B\u0629: 3,
+    \u062B\u0644\u0627\u062B: 3,
+    \u062A\u0644\u0627\u062B\u0629: 3,
+    \u0627\u0631\u0628\u0639\u0629: 4,
+    \u0627\u0631\u0628\u0639: 4,
+    \u062E\u0645\u0633\u0629: 5,
+    \u062E\u0645\u0633: 5,
+    \u0633\u062A\u0629: 6
+  }).map(([word, count]) => [fold(word), count])
+);
+var HALF_WORDS = wordSet("demi demie \u0646\u0635\u0641 \u0646\u0635");
+var PLATE_WORDS = wordSet("assiette assiettes plat plats portion portions \u0635\u062D\u0646 \u0635\u062D\u0648\u0646");
+var PIECE_WORDS = wordSet("piece pieces unite unites \u0643\u0639\u0628\u0629 \u0643\u0639\u0628\u0627\u062A");
+var TWO_PLATES = fold("\u0635\u062D\u0646\u064A\u0646");
+var MAX_COUNT = 10;
+var WHOLE_SERVING = /^1 (?:grand )?(?:assiette|bol|plat|poêlon|brik|pot|orange|pomme|pièce|losange|beignet|galette|sandwich|makloub|chapati|baguette|œuf|merguez|boulette|côtelette|canette)(?= )/;
+function standardPortionCount(quantityText, foodNames, food) {
+  const singular = (word) => word.replace(/s$/, "");
+  const names = words(foodNames).map(singular);
+  const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
+  let count;
+  let hasPlate = false;
+  for (const word of words(quantityText)) {
+    const bare = word.replace(/^و/, "");
+    const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, "") : void 0;
+    let value;
+    if (HALF_WORDS.has(word)) value = 0.5;
+    else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)));
+    else if (word === TWO_PLATES) {
+      value = 2;
+      hasPlate = true;
+    } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
+    else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
+    if (value !== void 0) {
+      if (count !== void 0 || !(value > 0 && value <= MAX_COUNT)) return void 0;
+      count = value;
+    } else if (PLATE_WORDS.has(word)) hasPlate = true;
+    else if (word === "et" || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return void 0;
+  }
+  return hasPlate || isWhole ? count : void 0;
+}
 function unclaimedQuantities(description, quantityTexts) {
+  return matchQuantities(description, quantityTexts).unclaimed;
+}
+function sharedQuantities(description, quantityTexts) {
+  return matchQuantities(description, quantityTexts).shared;
+}
+function matchQuantities(description, quantityTexts) {
   const claims = quantityTexts.flatMap(quantityGroups);
   const overlap = (group, claim) => group.filter((quantity) => claim.includes(quantity)).length;
   const groups = quantityGroups(description);
@@ -3835,7 +3897,11 @@ function unclaimedQuantities(description, quantityTexts) {
     pending.delete(group);
     used.add(claim);
   }
-  return groups.filter((group) => pending.has(group)).map((group) => group.join(" "));
+  const join = (group) => group.join(" ");
+  return {
+    unclaimed: groups.filter((group) => pending.has(group)).map(join),
+    shared: [...new Set(claims.filter((claim) => !used.has(claim)).map(join))]
+  };
 }
 
 // server/mealItems.ts
@@ -3846,13 +3912,17 @@ function suggestCarbsPer100g(name) {
 function normalizeConfidence(value, fallback) {
   return value === "high" || value === "medium" || value === "low" ? value : fallback;
 }
-function componentToItem(comp, idx, defaultConfidence, useStandardPortion = false) {
+function componentToItem(comp, idx, defaultConfidence, portion = "model") {
   const name = (comp.name_fr || comp.name_ar || "Aliment").toString().slice(0, 120);
   const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : void 0);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === "prefix";
-  const isStandard = useStandardPortion && Boolean(matchedFood);
-  const rawWeight = isStandard ? standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
+  let count;
+  if (matchedFood && portion === "standard") count = 1;
+  else if (matchedFood && portion === "counted") {
+    count = standardPortionCount(String(comp.quantity_text ?? ""), `${comp.name_fr ?? ""} ${comp.name_ar ?? ""}`, matchedFood);
+  }
+  const rawWeight = matchedFood && count ? count * standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -3861,7 +3931,8 @@ function componentToItem(comp, idx, defaultConfidence, useStandardPortion = fals
   }
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   let confidence = isApproximate || outOfBounds ? "low" : normalizeConfidence(comp.confidence, defaultConfidence);
-  if (isStandard && confidence === "high") confidence = "medium";
+  if (count && confidence === "high") confidence = "medium";
+  const basis = outOfBounds ? "out_of_bounds" : !count ? void 0 : portion === "standard" ? "standard" : "count";
   return {
     id: `item-${idx + 1}`,
     food_id: matchedFood?.id,
@@ -3876,7 +3947,9 @@ function componentToItem(comp, idx, defaultConfidence, useStandardPortion = fals
     original_ai_weight_g: weight,
     is_corrected: false,
     needs_carb_check: matchedFood ? void 0 : true,
-    notes: outOfBounds ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : isStandard ? "Quantit\xE9 non indiqu\xE9e : portion standard, \xE0 ajuster \xE0 votre assiette." : void 0
+    portion_basis: basis,
+    portion_count: basis === "count" ? count : void 0,
+    notes: basis === "out_of_bounds" ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : basis === "standard" ? "Quantit\xE9 non indiqu\xE9e : portion standard, \xE0 ajuster \xE0 votre assiette." : void 0
   };
 }
 function totalCarbs(items) {
@@ -4005,6 +4078,10 @@ async function analyzeMealPhoto(ai, image) {
     ai_model: model
   };
 }
+function hasSignificantCarbs(component) {
+  const food = (findFoodMatch(String(component.name_fr ?? "")) || findFoodMatch(String(component.name_ar ?? "")))?.item;
+  return !food || food.carbs_per_100g > 5;
+}
 async function analyzeMealText(ai, text, isArabic) {
   const langInstruction = isArabic ? "La description est en dialecte tunisien (derja) ou en arabe : meal_name en arabe tunisien, name_ar en arabe, name_fr en traduction fran\xE7aise courte." : "La description est en fran\xE7ais : meal_name en fran\xE7ais, name_ar en arabe tunisien.";
   let parsed;
@@ -4029,12 +4106,22 @@ ${langInstruction}`
   const quantityOf = (component) => String(component.quantity_text ?? "");
   const foodNames = components.map((c) => `${c.name_fr ?? ""} ${c.name_ar ?? ""}`).join(" ");
   const unclaimed = unclaimedQuantities(text, components.map(quantityOf));
+  const shared = sharedQuantities(text, components.filter(hasSignificantCarbs).map(quantityOf));
+  const isReliable = unclaimed.length === 0 && shared.length === 0;
+  const portionOf = (component) => !isReliable ? "model" : hasOnlyNeutralWords(quantityOf(component), foodNames) ? "standard" : "counted";
+  const reviewWarnings = [];
+  if (unclaimed.length) {
+    reviewWarnings.push(`Quantit\xE9 peut-\xEAtre mal prise en compte : ${unclaimed.join(", ")}. V\xE9rifiez le poids de chaque aliment.`);
+  }
+  if (shared.length) {
+    reviewWarnings.push(`Quantit\xE9 attribu\xE9e \xE0 plusieurs aliments : ${shared.join(", ")}. V\xE9rifiez le poids de chacun.`);
+  }
   const { items, total, hasLow } = buildAnalysis(
     components,
-    (component, idx) => componentToItem(component, idx, "medium", unclaimed.length === 0 && hasOnlyNeutralWords(quantityOf(component), foodNames)),
+    (component, idx) => componentToItem(component, idx, "medium", portionOf(component)),
     "Aucun aliment reconnu dans votre description. Pr\xE9cisez les aliments ou ajoutez-les manuellement depuis la base."
   );
-  const overall = hasLow || unclaimed.length > 0 ? "low" : items.some((item) => item.confidence === "medium") ? "medium" : "high";
+  const overall = hasLow || !isReliable ? "low" : items.some((item) => item.confidence === "medium") ? "medium" : "high";
   return {
     meal_name: String(parsed.meal_name || "Repas d\xE9crit").slice(0, 120),
     items,
@@ -4042,7 +4129,7 @@ ${langInstruction}`
     overall_confidence: overall,
     confidence_score: overall === "low" ? 55 : overall === "medium" ? 75 : 94,
     notes: overall === "low" ? "Certains aliments sont absents de la base ou estim\xE9s : v\xE9rifiez leurs glucides et leurs portions." : overall === "medium" ? "Portions standard ou estim\xE9es quand la quantit\xE9 n\u2019est pas indiqu\xE9e : ajustez chaque poids avant de valider." : "V\xE9rifiez chaque portion avant de valider.",
-    review_warnings: unclaimed.length ? [`Quantit\xE9 peut-\xEAtre mal prise en compte : ${unclaimed.join(", ")}. V\xE9rifiez le poids de chaque aliment.`] : void 0,
+    review_warnings: reviewWarnings.length ? reviewWarnings : void 0,
     ai_model: model
   };
 }
