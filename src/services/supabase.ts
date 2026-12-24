@@ -137,6 +137,9 @@ export function toCloudProfile(profile: UserProfileDT1, user: User) {
     ramadanMode: !!profile.ramadanMode,
     maxBolusUnits: profile.maxBolusUnits,
     ratiosConfirmed: profile.ratiosConfirmed === true,
+    isHoneymoonPhase: Boolean(profile.isHoneymoonPhase),
+    diagnosisDate: profile.diagnosisDate,
+    honeymoonNotes: profile.honeymoonNotes,
     insulinActionHours: profile.insulinActionHours,
     accountType: profile.accountType || 'patient',
     childProfile: profile.childProfile || null,
@@ -314,22 +317,19 @@ export interface RemoteUserData {
 }
 
 /**
- * Récupère le profil médical et l'historique des repas stockés dans le cloud pour l'utilisateur
+ * Récupère le profil médical et l'historique des repas stockés dans le cloud pour l'utilisateur.
+ * Lève une exception en cas d'échec : « compte vide » et « lecture impossible » ne doivent pas être
+ * confondus, sinon les réglages de l'appareil remplaceraient ceux du compte.
  */
 export async function fetchUserDataFromCloud(userId: string): Promise<RemoteUserData> {
-  try {
-    const { data, error } = await requireClient()
-      .from('profiles')
-      .select('data')
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (error) throw error;
-    const meals = await fetchMealsRemote(userId);
-    return { profile: (data?.data as UserProfileDT1) ?? null, meals };
-  } catch (err) {
-    console.warn('Erreur récupération données cloud:', err);
-    return { profile: null, meals: [] };
-  }
+  const { data, error } = await requireClient()
+    .from('profiles')
+    .select('data')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  const meals = await fetchMealsRemote(userId);
+  return { profile: (data?.data as UserProfileDT1) ?? null, meals };
 }
 
 export interface CloudSyncPayload {

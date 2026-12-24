@@ -155,18 +155,21 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{t('nav_database')}</span>
             </button>
 
-            <button
-              id="nav-tab-benchmark"
-              onClick={() => setCurrentTab('benchmark')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 lg:px-3 lg:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                currentTab === 'benchmark'
-                  ? 'bg-white text-emerald-800 shadow-xs font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>{t('nav_benchmark')}</span>
-            </button>
+            {/* Banc de test interne : son écran n'existe qu'en développement (voir App.tsx) */}
+            {import.meta.env.DEV && (
+              <button
+                id="nav-tab-benchmark"
+                onClick={() => setCurrentTab('benchmark')}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 lg:px-3 lg:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  currentTab === 'benchmark'
+                    ? 'bg-white text-emerald-800 shadow-xs font-bold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span>{t('nav_benchmark')}</span>
+              </button>
+            )}
 
             <button
               id="nav-tab-doctor"

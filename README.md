@@ -190,8 +190,9 @@ GlucoMeal intègre un banc d'évaluation interne pour mesurer l'écart entre les
 ### 10. Synchronisation Cloud & Télé-surveillance
 
 - **Fonctionnement Offline First (PWA)** : Données persistées localement via IndexedDB / LocalStorage et Service Worker (cache versionné à chaque build).
-- **Synchronisation cloud Supabase (facultative)** : uniquement si l'utilisateur l'a acceptée dans l'écran de consentement ou en créant un compte ; désactivable dans Profil > Confidentialité. Chaque écriture locale passe par une file d'attente (`src/utils/syncQueue.ts`) conservée hors-ligne et envoyée au retour du réseau.
-- **Code de partage patient/famille** : code aléatoire de 80 bits (`GLUCO-XXXX-XXXX-XXXX-XXXX`), valable 7 jours, modifiable uniquement par le compte qui l'a créé. Les repas sont restaurés ; les paramètres d'insuline reçus ne sont appliqués qu'après confirmation explicite et contrôle des bornes cliniques. Les secrets d'appareil (clé Nightscout) ne sont jamais partagés.
+- **Synchronisation cloud Supabase (facultative)** : uniquement si l'utilisateur l'a acceptée dans l'écran de consentement ou en créant un compte ; désactivable dans Profil > Confidentialité. Chaque écriture locale passe par une file d'attente (`src/utils/syncQueue.ts`) conservée hors-ligne et envoyée au retour du réseau. Sans variables `VITE_SUPABASE_*`, les écrans de compte et de synchronisation sont masqués et l'application crée un profil local.
+- **Connexion et déconnexion** (`src/utils/accountSession.ts`) : si le dossier du compte ne peut pas être lu, la connexion est annulée et rien n'est écrasé. Se déconnecter retire les données de santé de l'appareil, après avertissement si des repas ne sont pas dans le compte.
+- **Code de partage patient/famille** : code aléatoire de 80 bits (`GLUCO-XXXX-XXXX-XXXX-XXXX`), valable 7 jours, modifiable uniquement par le compte qui l'a créé. Les repas reçus s'ajoutent à ceux de l'appareil, après confirmation ; les paramètres d'insuline reçus ne sont appliqués qu'après confirmation explicite et contrôle des bornes cliniques. Les secrets d'appareil (clé Nightscout) ne sont jamais partagés.
 
 ---
 
@@ -366,6 +367,7 @@ Cette commande compile le frontend Vite dans `/dist` puis régénère `api/index
 | `ALLOWED_ORIGINS` | Non | Origines autorisées par CORS, séparées par des virgules (défaut `https://glucomeal-ai.vercel.app` ; le même hôte est toujours autorisé). |
 | `TRUST_PROXY` | Non | Nombre de proxys de confiance pour l'IP client du limiteur (défaut `1` sur Vercel, désactivé sinon). |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Recommandé | Upstash Redis (gratuit, région UE) : rend la limite de débit des analyses **globale** à toutes les instances Vercel. Sans elles, chaque instance compte séparément. `KV_REST_API_URL` / `KV_REST_API_TOKEN` (intégration Upstash de Vercel) sont aussi acceptées. `/api/health` indique `"rateLimit": "upstash"` ou `"memory"`. |
+| `ENABLE_VISION_BENCHMARK` | Non | `1` pour ouvrir `/api/benchmark/live-vision` sur un déploiement (fermé par défaut : il consomme le quota Gemini). |
 | `APP_URL` | Non | URL canonique de l'application (ex: `https://glucomeal.ai`). |
 | `PORT` | Non | Port d'écoute du serveur local (par défaut `3000`). |
 | `VERCEL` | Auto | Détecte l'exécution en environnement Vercel Serverless. |
@@ -404,7 +406,7 @@ Utilisez un **jeton d'accès en lecture seule** (Nightscout > Admin Tools > rôl
 | `GET` | `/api/foods` | Recherche et consultation de la base nutritionnelle tunisienne | Illimité |
 | `GET` | `/api/benchmark/dataset` | Dataset d'évaluation interne (indicateur `synthetic`) | Illimité |
 | `POST` | `/api/benchmark/evaluate` | Évaluation des seules prédictions fournies (aucune simulation) | Illimité |
-| `POST` | `/api/benchmark/live-vision` | Analyse d'une photo réelle (`imageBase64` obligatoire) d'un repas du dataset | 30 req/min |
+| `POST` | `/api/benchmark/live-vision` | Analyse d'une photo réelle (`imageBase64` obligatoire) d'un repas du dataset. Fermé en production (404), sauf `ENABLE_VISION_BENCHMARK=1` | 5 req/min |
 | `*` | `/api/sync/*` | Retirée (410 Gone) : la synchronisation passe uniquement par Supabase | — |
 
 En cas d'échec (IA indisponible, aliment ou code-barres inconnu, glucides illisibles), `/api/analyze-meal` renvoie une erreur explicite (`{ error, code }`, HTTP 4xx/5xx) et **jamais** une estimation de glucides par défaut. Principaux codes : `TEXT_MISSING`, `TEXT_TOO_LONG` (plus de 500 caractères), `INVALID_IMAGE` (JPEG, PNG, WebP ou HEIC uniquement), `NO_FOOD_RECOGNIZED`, `CARBS_UNREADABLE`, `AI_ERROR`, `SERVER_ERROR` (sans détail interne).
@@ -420,8 +422,10 @@ En cas d'échec (IA indisponible, aliment ou code-barres inconnu, glucides illis
 
 ```bash
 npm test            # Tests unitaires et d'API (Vitest)
-npm run test:db     # Tests pgTAP des politiques RLS sur la base locale (npx supabase start, Docker requis)
+npm run test:db     # Tests pgTAP des politiques RLS et des limites sur la base locale (npx supabase db start, Docker requis)
 ```
+
+La CI GitHub (`.github/workflows/ci.yml`) exécute les types, les tests, le build, l'audit des dépendances et les tests de base à chaque pull request.
 
 ### Ce qui est testé :
 - **Sécurité du calculateur de bolus** : unités de glycémie, blocage en hypoglycémie ou sans valeur fiable, bornes du profil, insuline active (IOB), plafond configurable (20 UI adulte, 10 UI enfant).
@@ -429,6 +433,8 @@ npm run test:db     # Tests pgTAP des politiques RLS sur la base locale (npx sup
 - **API d'analyse** : erreurs explicites sans glucides par défaut, analyseur local, bornes des portions, validation des images, séparation des consignes et de la saisie, repli de modèle, CORS et en-têtes.
 - **Banc d'évaluation** : aucune prédiction simulée, identifiants uniques de la base.
 - **CGM et BLE**, statistiques postprandiales, exports, consentement.
+- **Comptes** : connexion annulée si le dossier est illisible, déconnexion d'un appareil partagé, import sans perte.
+- **Glycémie ambiguë** : une valeur de 3 à 6 g/L (courante en mmol/L) doit être confirmée avant toute dose.
 - **Politiques RLS** : isolation des dossiers, accès en lecture du médecin délégué, contraintes de validation, propriété, expiration et non-listage des codes de partage, suppression du compte en cascade.
 - **File d'attente hors-ligne** : conservation sans réseau, ordre, regroupement, refus définitifs, consentement.
 
@@ -446,6 +452,7 @@ La base Supabase est verrouillée par des politiques Row Level Security définie
 - **Délégation médicale & parentale** : accès en lecture seule pour les comptes enregistrés dans la table `delegates`, révocable par le patient.
 - **Validation stricte des schémas** : contraintes CHECK sur les glucides totaux (0 à 1000 g), l'unité glycémique, la cible et l'ISF, le format des identifiants.
 - **Codes de partage** : modifiables par leur seul créateur, lisibles par code via la fonction `get_sync_code` tant qu'ils n'ont pas expiré, jamais listables ; les codes expirés sont purgés chaque nuit (pg_cron).
+- **Limites de taille** : 64 Ko par repas ou profil, 10 000 repas et 10 codes de partage par compte (`20261224000000_storage_limits.sql`).
 - **Limite de débit de l'analyse IA** : 30 requêtes par minute et par IP sur `/api/analyze-meal`, globale avec Upstash Redis (seul un HMAC de l'IP est stocké, 60 secondes), par instance sinon ; repli automatique en mémoire si Redis ne répond pas (`server/rateLimit.ts`).
 - **Anti-abus** : limites de débit de Supabase Auth ; CAPTCHA Cloudflare Turnstile sur les connexions anonymes, les connexions par e-mail et les inscriptions (`src/utils/captcha.ts`), à activer dans Supabase une fois `VITE_TURNSTILE_SITE_KEY` déployée.
 

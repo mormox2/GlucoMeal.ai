@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, Cloud, BarChart3, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { ConsentState, saveConsent } from '../utils/consent';
+import { isCloudConfigured } from '../services/supabase';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 
 interface ConsentScreenProps {
@@ -62,23 +63,25 @@ export const ConsentScreen: React.FC<ConsentScreenProps> = ({ onAccept, onDeclin
           </span>
         </label>
 
-        <label className="flex gap-3 p-3 rounded-2xl border border-slate-200 cursor-pointer text-xs text-slate-700">
-          <input
-            type="checkbox"
-            checked={cloudSync}
-            onChange={(e) => setCloudSync(e.target.checked)}
-            className="mt-0.5 w-4 h-4 accent-emerald-600"
-          />
-          <span>
-            <strong className="text-slate-900 flex items-center gap-1">
-              <Cloud className="w-3.5 h-3.5" />
-              {isAr ? 'الحفظ السحابي (اختياري)' : 'Sauvegarde cloud (facultatif)'}
-            </strong>
-            {isAr
-              ? 'حفظ بياناتي على Supabase (خوادم في الاتحاد الأوروبي) للمزامنة بين الأجهزة.'
-              : 'Enregistrer mes données dans Supabase (serveurs dans l’Union européenne) pour les retrouver sur mes autres appareils.'}
-          </span>
-        </label>
+        {isCloudConfigured && (
+          <label className="flex gap-3 p-3 rounded-2xl border border-slate-200 cursor-pointer text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={cloudSync}
+              onChange={(e) => setCloudSync(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-emerald-600"
+            />
+            <span>
+              <strong className="text-slate-900 flex items-center gap-1">
+                <Cloud className="w-3.5 h-3.5" />
+                {isAr ? 'الحفظ السحابي (اختياري)' : 'Sauvegarde cloud (facultatif)'}
+              </strong>
+              {isAr
+                ? 'حفظ بياناتي على Supabase (خوادم في الاتحاد الأوروبي) للمزامنة بين الأجهزة.'
+                : 'Enregistrer mes données dans Supabase (serveurs dans l’Union européenne) pour les retrouver sur mes autres appareils.'}
+            </span>
+          </label>
+        )}
 
         <label className="flex gap-3 p-3 rounded-2xl border border-slate-200 cursor-pointer text-xs text-slate-700">
           <input

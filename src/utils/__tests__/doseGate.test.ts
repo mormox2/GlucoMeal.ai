@@ -26,6 +26,12 @@ describe('Aucune dose avant que les ratios soient confirmés', () => {
     expect(toCloudProfile(profile, user).ratiosConfirmed).toBe(true);
     expect(toCloudProfile(DEFAULT_USER_PROFILE, user).ratiosConfirmed).toBe(false);
   });
+
+  it('conserve la phase de lune de miel dans la sauvegarde cloud', () => {
+    const user = { id: 'u1', email: 'a@b.test' } as Parameters<typeof toCloudProfile>[1];
+    const honeymoon = { isHoneymoonPhase: true, diagnosisDate: '2026-01', honeymoonNotes: 'Besoins réduits' };
+    expect(toCloudProfile({ ...profile, ...honeymoon }, user)).toMatchObject(honeymoon);
+  });
 });
 
 describe('Aucune dose tant qu’une donnée reste à vérifier', () => {

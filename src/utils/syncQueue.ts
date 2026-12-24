@@ -108,6 +108,15 @@ export function queueProfileUpsert(profile: UserProfileDT1): void {
   void flushSyncQueue();
 }
 
+/** Retire de la file le profil en attente d'envoi ; renvoie vrai s'il y en avait un. */
+export function takePendingProfile(): boolean {
+  const queue = getPendingOperations();
+  const kept = queue.filter((op) => op.type !== 'upsertProfile');
+  if (kept.length === queue.length) return false;
+  saveQueue(kept);
+  return true;
+}
+
 /**
  * Retire d'une liste reçue du cloud les repas qui ont encore une opération en attente : la version locale
  * est plus récente (modifiée ou supprimée hors-ligne) et ne doit pas être écrasée par l'ancienne.

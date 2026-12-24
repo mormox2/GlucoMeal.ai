@@ -102,6 +102,7 @@ export type BolusBlockReason =
   | 'unreviewed_meal'
   | 'invalid_carbs'
   | 'invalid_glucose'
+  | 'unconfirmed_glucose'
   | 'hypoglycemia';
 
 export interface ProfileValidationIssue {
