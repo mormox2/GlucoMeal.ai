@@ -552,7 +552,8 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                   isIngredientsCompact ? 'p-3' : 'p-4'
                 }`}
               >
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                {/* Sur tablette (deux colonnes étroites), les boutons passent sous le nom : sinon la suppression est masquée */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between md:flex-col md:items-stretch lg:flex-row lg:items-center gap-2.5">
                   {/* Item info */}
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
@@ -869,7 +870,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
 
         {/* Pre-prandial Glucose & Correction Bolus */}
         <div className="mb-4 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center md:flex-col md:items-stretch lg:flex-row lg:items-center justify-between gap-2.5">
             <div>
               <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
                 <Target className="w-3.5 h-3.5 text-blue-400" />

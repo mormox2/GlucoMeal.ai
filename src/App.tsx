@@ -118,6 +118,9 @@ export default function App() {
 
   const [currentTab, setCurrentTab] = useState<'app' | 'history' | 'database' | 'benchmark' | 'doctor'>('app');
   const [activeInputModal, setActiveInputModal] = useState<InputMode | null>(null);
+  // Change à chaque nouveau repas pour vider la saisie : deux repas mélangés dans le même texte
+  // donnent des glucides faux. Le texte n'est conservé que si l'analyse échoue, pour réessayer.
+  const [textInputKey, setTextInputKey] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisStepLabel, setAnalysisStepLabel] = useState(() =>
     isAr ? 'التعرف البصري على الأطعمة…' : 'Identification visuelle des aliments…'
@@ -273,6 +276,7 @@ export default function App() {
       const result = await getResult();
       setCurrentMealDraft(toAnalyzedMeal(result, inputType, defaultName, getCurrentUserId() || 'user-local'));
       setMealFlowState('review');
+      setTextInputKey((key) => key + 1);
     } catch (err) {
       console.error(`Meal analysis error (${inputType}):`, err);
       const message =
@@ -748,8 +752,12 @@ export default function App() {
       )}
 
       <TextInputModal
+        key={textInputKey}
         isOpen={activeInputModal === 'text'}
-        onClose={() => setActiveInputModal(null)}
+        onClose={() => {
+          setActiveInputModal(null);
+          setTextInputKey((key) => key + 1);
+        }}
         onAnalyze={handleAnalyzeText}
         isAnalyzing={isAnalyzing}
       />
