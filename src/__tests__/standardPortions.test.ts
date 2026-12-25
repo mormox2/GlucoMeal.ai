@@ -33,14 +33,15 @@ const PAIN = { name_fr: 'Pain', estimated_weight_g: 80, quantity_text: 'deux mor
 const ORANGE = { name_fr: 'Orange', estimated_weight_g: 150, quantity_text: 'une' };
 
 describe('Même description, réponses variables du modèle : mêmes glucides', () => {
-  // Réponses observées ou reconstituées à partir des totaux relevés (116, 138 et 152 g)
+  // Réponses observées ou reconstituées à partir des totaux relevés (116, 138 et 152 g), avec 80 g de pain.
+  // Le total est de 126 g depuis que deux morceaux de pain pèsent 100 g (valeur validée par un soignant)
   it.each([
     ['semoule et viande séparées (116 g)', [{ name_fr: 'Couscous cuit', estimated_weight_g: 220, quantity_text: 'un plat' }, { name_fr: "Viande d'agneau", estimated_weight_g: 120 }]],
     ['plat fusionné à 300 g (138 g avant correction)', [{ name_fr: 'Couscous agneau', estimated_weight_g: 300, quantity_text: 'Un plat de' }]],
     ['plat fusionné à 350 g (152 g avant correction)', [{ name_fr: "Couscous à l'agneau", estimated_weight_g: 350, quantity_text: '' }]],
   ])('%s', async (_label, couscous) => {
     const result = await analyze(REPAS, [...couscous, PAIN, ORANGE]);
-    expect(result.total_carbs).toBe(116);
+    expect(result.total_carbs).toBe(126);
     expect(result.review_warnings).toBeUndefined();
   });
 

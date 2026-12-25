@@ -56,7 +56,6 @@ describe('Un nombre d’assiettes ou de pièces multiplie la portion standard', 
 describe('Le poids du modèle est gardé quand la portion de la base ne correspond pas à l’unité citée', () => {
   it.each([
     ['trois dattes', 'dattes', 'trois', 30], // la portion de la base compte déjà 3 dattes
-    ['trois morceaux de pain', 'pain', 'trois morceaux', 90],
     ['deux pains', 'pain', 'deux', 400], // la portion de la base est un morceau
     ['deux grandes assiettes de makrouna', 'makrouna', 'deux grandes assiettes', 700],
     ['deux verres de coca', 'coca', 'deux verres', 400],

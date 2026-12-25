@@ -1,6 +1,6 @@
 import { TUNISIAN_FOOD_DATABASE, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { MealAnalysis, MealItem } from './mealItems';
-import { fold, standardPortionG } from './standardPortions';
+import { breadPiecesIn, fold, standardPortionG } from './standardPortions';
 
 /**
  * Analyse locale (sans IA) d'une description de repas en français, derja ou arabe : reconnaissance par
@@ -94,6 +94,9 @@ function leftovers(q: string, consumed: Matcher[]) {
   };
 }
 
+/** Une tranche est plus fine qu'un morceau (50 g, voir standardPortions) */
+const BREAD_SLICE_G = 35;
+
 const NUMBER_WORDS = new Set(
   ['deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'double', 'demi', 'moitie', 'زوز', 'ثلاثة', 'نصف'].map((w) => fold(w))
 );
@@ -106,6 +109,7 @@ export function parseTextLocally(input: string): MealAnalysis | null {
       negated.push(food);
       return '';
     })
+    .replace(/(\d)(?=(?:morceau|bout))/g, '$1 ')
     .replace(/\s+/g, ' ')
     .trim();
   const consumed: Matcher[] = [];
@@ -166,15 +170,20 @@ export function parseTextLocally(input: string): MealAnalysis | null {
 
   const hasLablabi = has(LABLABI);
   if (has(BREAD)) {
-    const countMatch = q.match(/(\d+)\s?(tranche|tranches|morceau|morceaux|bout|bouts)(?=\s|$)/);
-    const isTabouna = has(TABOUNA);
-    if (hasLablabi && !countMatch) {
+    const bread = dbItem(has(TABOUNA) ? 'fec-04' : 'fec-01');
+    const pieces = breadPiecesIn(q, (word) => matches(word, BREAD), bread);
+    const slices = pieces ? null : q.match(/(\d+)\s?(?:tranches?)(?=\s|$)/);
+    if (hasLablabi && !pieces && !slices) {
       // Le lablabi complet contient déjà son pain trempé : pas de double comptage
       notes.push('Pain du lablabi déjà inclus dans le plat.');
+    } else if (pieces) {
+      consumed.push({ words: [pieces.text] });
+      add(pieces.count * pieces.portionG, bread);
+    } else if (slices) {
+      consumed.push({ words: [slices[1], slices[0]] });
+      add(Math.min(10, parseInt(slices[1], 10)) * BREAD_SLICE_G, bread);
     } else {
-      const count = countMatch ? Math.min(10, parseInt(countMatch[1], 10)) : 2;
-      if (countMatch) consumed.push({ words: [countMatch[1], countMatch[0]] });
-      add(count * 35, dbItem(isTabouna ? 'fec-04' : 'fec-01'));
+      add(standardPortionG(bread), bread);
     }
   }
 

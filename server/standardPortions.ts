@@ -113,35 +113,54 @@ const COUNT_WORDS = new Map(
 );
 const HALF_WORDS = wordSet('demi demie نصف نص');
 const PLATE_WORDS = wordSet('assiette assiettes plat plats portion portions صحن صحون');
+const LINK_WORDS = wordSet('de d du متاع');
 const PIECE_WORDS = wordSet('piece pieces unite unites كعبة كعبات');
+// « Des morceaux » ne dit pas combien : seul le singulier vaut un morceau sans nombre
+const ONE_BREAD_PIECE = wordSet('morceau bout tarf قطعة طرف');
+const BREAD_PIECE_WORDS = new Set([...ONE_BREAD_PIECE, ...wordSet('morceaux bouts قطع اطراف')]);
 const TWO_PLATES = fold('صحنين');
 const MAX_COUNT = 10;
+
+/** Poids d'un morceau de pain, validé par un soignant le 25/12/2026. Une tranche n'est pas concernée. */
+const BREAD_PIECE_G = 50;
+const BREAD_IDS = new Set(['fec-01', 'fec-02', 'fec-03', 'fec-04']);
 
 // Aliments dont la portion de la base est une pièce ou une assiette entière : « deux briks » vaut deux portions.
 // « trois dattes » n'en vaut pas trois (la portion en compte déjà 3), ni « deux pains » (la portion est un morceau).
 const WHOLE_SERVING =
   /^1 (?:grand )?(?:assiette|bol|plat|poêlon|brik|pot|orange|pomme|pièce|losange|beignet|galette|sandwich|makloub|chapati|baguette|œuf|merguez|boulette|côtelette|canette)(?= )/;
 
+export interface CountedPortion {
+  count: number;
+  portionG: number;
+}
+
 /**
- * Nombre de portions standard cité par la description (« deux assiettes », « une demi-assiette », « 2 briks »),
- * ou undefined si la quantité dit autre chose (« trois morceaux », « deux grandes assiettes », « 300 g ») :
- * le poids du modèle est alors gardé.
+ * Portions citées par la description (« deux assiettes », « une demi-assiette », « 2 briks », « trois morceaux »
+ * de pain), ou undefined si la quantité dit autre chose (« deux grandes assiettes », « 300 g ») : le poids du
+ * modèle est alors gardé.
  */
-export function standardPortionCount(quantityText: string, foodNames: string, food: FoodItem): number | undefined {
+export function countedPortion(quantityText: string, foodNames: string, food: FoodItem): CountedPortion | undefined {
   const singular = (word: string) => word.replace(/s$/, '');
   const names = words(foodNames).map(singular);
   const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
+  const isBread = BREAD_IDS.has(food.id);
   let count: number | undefined;
   let hasPlate = false;
+  let breadPiece: 'one' | 'several' | undefined;
   for (const word of words(quantityText)) {
     const bare = word.replace(/^و/, '');
     const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, '') : undefined;
+    const isBreadDual = isBread && ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ''));
     let value: number | undefined;
     if (HALF_WORDS.has(word)) value = 0.5;
     else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660)));
     else if (word === TWO_PLATES) {
       value = 2;
       hasPlate = true;
+    } else if (isBreadDual) {
+      value = 2;
+      breadPiece = 'several';
     } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
     else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
 
@@ -150,10 +169,44 @@ export function standardPortionCount(quantityText: string, foodNames: string, fo
       if (count !== undefined || !(value > 0 && value <= MAX_COUNT)) return undefined;
       count = value;
     } else if (PLATE_WORDS.has(word)) hasPlate = true;
+    else if (isBread && BREAD_PIECE_WORDS.has(bare)) breadPiece = ONE_BREAD_PIECE.has(bare) ? 'one' : 'several';
     // « une assiette et demie » n'est pas une demi-assiette
     else if (word === 'et' || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return undefined;
   }
-  return hasPlate || isWhole ? count : undefined;
+  if (breadPiece) {
+    const pieces = count ?? (breadPiece === 'one' ? 1 : undefined);
+    return pieces === undefined ? undefined : { count: pieces, portionG: BREAD_PIECE_G };
+  }
+  return count !== undefined && (hasPlate || isWhole) ? { count, portionG: standardPortionG(food) } : undefined;
+}
+
+/**
+ * Morceaux de pain cités dans une phrase (« ojja et deux morceaux de pain », « pain 2 morceaux »), pour l'analyse de
+ * secours. « Deux morceaux de viande et du pain » n'en cite pas. `text` reprend les mots de la quantité.
+ */
+export function breadPiecesIn(
+  phrase: string,
+  isBreadWord: (word: string) => boolean,
+  food: FoodItem
+): (CountedPortion & { text: string }) | undefined {
+  const tokens = phrase.split(' ');
+  const isPiece = (word: string) => {
+    const bare = word.replace(/^و/, '');
+    return BREAD_PIECE_WORDS.has(bare) || (ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, '')));
+  };
+  const isLink = (word: string | undefined) => word !== undefined && LINK_WORDS.has(word);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isPiece(tokens[i])) continue;
+    const next = isLink(tokens[i + 1]) ? tokens[i + 2] : tokens[i + 1];
+    const start = i > 0 && (asQuantity(tokens[i - 1]) || COUNT_WORDS.has(tokens[i - 1].replace(/^و/, ''))) ? i - 1 : i;
+    const isBefore = next !== undefined && isBreadWord(next);
+    const isAfter = start > 0 && isBreadWord(tokens[start - 1]) && !isLink(tokens[i + 1]);
+    if (!isBefore && !isAfter) continue;
+    const text = tokens.slice(start, i + 1).join(' ');
+    const portion = countedPortion(text, '', food);
+    if (portion) return { ...portion, text };
+  }
+  return undefined;
 }
 
 /**
