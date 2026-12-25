@@ -1,7 +1,14 @@
 import { Type } from '@google/genai';
 import { AiProviders, generateJson, parseImageDataUrl } from './ai';
 import { AiComponent, MealAnalysis, MealItem, componentToItem, hasLowConfidenceItem, totalCarbs } from './mealItems';
-import { hasOnlyNeutralWords, sharedQuantities, unclaimedQuantities } from './standardPortions';
+import {
+  hasBreadUnit,
+  hasOnlyNeutralWords,
+  isSandwichBread,
+  SANDWICH_BREAD_WARNING,
+  sharedQuantities,
+  unclaimedQuantities,
+} from './standardPortions';
 import { findFoodMatch } from '../src/data/tunisianFoodDatabase';
 
 /**
@@ -190,8 +197,13 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
   // « Deux assiettes » de couscous et de viande : la viande, presque sans glucides, ne fausse pas la dose
   const shared = sharedQuantities(text, components.filter(hasSignificantCarbs).map(quantityOf));
   const isReliable = unclaimed.length === 0 && shared.length === 0;
+  // Le modèle peut abréger « pain de mie » en « pain » : ses tranches gardent quand même le poids estimé
+  const hasSandwichBread = isSandwichBread(text);
+  const keepsModelWeight = (component: AiComponent) =>
+    hasSandwichBread &&
+    (isSandwichBread(`${component.name_fr ?? ''} ${component.name_ar ?? ''}`) || hasBreadUnit(quantityOf(component)));
   const portionOf = (component: AiComponent) =>
-    !isReliable ? 'model' : hasOnlyNeutralWords(quantityOf(component), foodNames) ? 'standard' : 'counted';
+    !isReliable || keepsModelWeight(component) ? 'model' : hasOnlyNeutralWords(quantityOf(component), foodNames) ? 'standard' : 'counted';
   const reviewWarnings: string[] = [];
   if (unclaimed.length) {
     reviewWarnings.push(`Quantité peut-être mal prise en compte : ${unclaimed.join(', ')}. Vérifiez le poids de chaque aliment.`);
@@ -199,6 +211,8 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
   if (shared.length) {
     reviewWarnings.push(`Quantité attribuée à plusieurs aliments : ${shared.join(', ')}. Vérifiez le poids de chacun.`);
   }
+
+  if (hasSandwichBread) reviewWarnings.push(SANDWICH_BREAD_WARNING);
 
   const { items, total, hasLow } = buildAnalysis(
     components,

@@ -1,6 +1,6 @@
 import { TUNISIAN_FOOD_DATABASE, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { MealAnalysis, MealItem } from './mealItems';
-import { breadPiecesIn, fold, standardPortionG } from './standardPortions';
+import { breadPiecesIn, fold, isSandwichBread, SANDWICH_BREAD_WARNING, standardPortionG } from './standardPortions';
 
 /**
  * Analyse locale (sans IA) d'une description de repas en français, derja ou arabe : reconnaissance par
@@ -94,9 +94,6 @@ function leftovers(q: string, consumed: Matcher[]) {
   };
 }
 
-/** Une tranche est plus fine qu'un morceau (50 g, voir standardPortions) */
-const BREAD_SLICE_G = 35;
-
 const NUMBER_WORDS = new Set(
   ['deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'double', 'demi', 'moitie', 'زوز', 'ثلاثة', 'نصف'].map((w) => fold(w))
 );
@@ -109,7 +106,7 @@ export function parseTextLocally(input: string): MealAnalysis | null {
       negated.push(food);
       return '';
     })
-    .replace(/(\d)(?=(?:morceau|bout))/g, '$1 ')
+    .replace(/(\d)(?=(?:morceau|bout|tranche))/g, '$1 ')
     .replace(/\s+/g, ' ')
     .trim();
   const consumed: Matcher[] = [];
@@ -172,16 +169,12 @@ export function parseTextLocally(input: string): MealAnalysis | null {
   if (has(BREAD)) {
     const bread = dbItem(has(TABOUNA) ? 'fec-04' : 'fec-01');
     const pieces = breadPiecesIn(q, (word) => matches(word, BREAD), bread);
-    const slices = pieces ? null : q.match(/(\d+)\s?(?:tranches?)(?=\s|$)/);
-    if (hasLablabi && !pieces && !slices) {
+    if (hasLablabi && !pieces) {
       // Le lablabi complet contient déjà son pain trempé : pas de double comptage
       notes.push('Pain du lablabi déjà inclus dans le plat.');
     } else if (pieces) {
       consumed.push({ words: [pieces.text] });
       add(pieces.count * pieces.portionG, bread);
-    } else if (slices) {
-      consumed.push({ words: [slices[1], slices[0]] });
-      add(Math.min(10, parseInt(slices[1], 10)) * BREAD_SLICE_G, bread);
     } else {
       add(standardPortionG(bread), bread);
     }
@@ -207,6 +200,8 @@ export function parseTextLocally(input: string): MealAnalysis | null {
   if (volumeText && extractDrinkVolumeMl(q) && matches(q, SODA)) {
     consumed.push({ words: [volumeText[0], volumeText[1], volumeText[2]] });
   }
+  const hasSandwichBread = isSandwichBread(q);
+  if (hasSandwichBread) consumed.push({ words: ['mie'], arabic: ['توست'] });
   const { unknown, numbers } = leftovers(q, consumed);
   const quantities = [...numbers, ...unknown.filter((t) => NUMBER_WORDS.has(t))];
   const unknownWords = unknown.filter((t) => !NUMBER_WORDS.has(t));
@@ -214,6 +209,7 @@ export function parseTextLocally(input: string): MealAnalysis | null {
   const reviewWarnings = ['Analyse IA indisponible : portions standard, vérifiez chaque aliment et son poids.'];
   if (unknownWords.length) reviewWarnings.push(`Non reconnu, à ajouter à la main si c’est un aliment : ${unknownWords.join(', ')}.`);
   if (quantities.length) reviewWarnings.push(`Quantité non prise en compte : ${quantities.join(', ')}. Corrigez le poids.`);
+  if (hasSandwichBread) reviewWarnings.push(SANDWICH_BREAD_WARNING);
   if (negated.length) reviewWarnings.push(`Non compté, comme demandé : ${negated.join(', ')}.`);
   if (hasLablabi && negated.some((food) => /pain|khobz|خبز/.test(food))) {
     reviewWarnings.push('Le lablabi standard contient du pain : ajustez son poids ou ses glucides.');
