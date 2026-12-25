@@ -1,6 +1,6 @@
 import { findFoodMatch, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
 import { PORTION_BOUNDS_G } from '../src/utils/portion';
-import { standardPortionCount, standardPortionG } from './standardPortions';
+import { countedPortion, standardPortionG, type CountedPortion } from './standardPortions';
 
 export type Confidence = 'high' | 'medium' | 'low';
 
@@ -71,7 +71,7 @@ function normalizeConfidence(value: unknown, fallback: Confidence): Confidence {
  * calculés de façon déterministe à partir de la base. Un aliment absent ou approximatif de la base,
  * ou une portion hors bornes, est marqué en confiance faible.
  * portion : 'standard' si l'utilisateur n'a pas indiqué de quantité, 'counted' s'il en a indiqué une. Le poids d'un
- * aliment de la base est alors sa portion standard, multipliée par le nombre d'assiettes ou de pièces cité, et non
+ * aliment de la base est alors sa portion standard, multipliée par le nombre d'assiettes ou de morceaux cité, et non
  * l'estimation du modèle ; il n'est jamais en confiance élevée. 'model' garde l'estimation du modèle.
  */
 export function componentToItem(
@@ -85,12 +85,12 @@ export function componentToItem(
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === 'prefix';
 
-  let count: number | undefined;
-  if (matchedFood && portion === 'standard') count = 1;
+  let counted: CountedPortion | undefined;
+  if (matchedFood && portion === 'standard') counted = { count: 1, portionG: standardPortionG(matchedFood) };
   else if (matchedFood && portion === 'counted') {
-    count = standardPortionCount(String(comp.quantity_text ?? ''), `${comp.name_fr ?? ''} ${comp.name_ar ?? ''}`, matchedFood);
+    counted = countedPortion(String(comp.quantity_text ?? ''), `${comp.name_fr ?? ''} ${comp.name_ar ?? ''}`, matchedFood);
   }
-  const rawWeight = matchedFood && count ? count * standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
+  const rawWeight = counted ? counted.count * counted.portionG : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -101,8 +101,8 @@ export function componentToItem(
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   let confidence: Confidence =
     isApproximate || outOfBounds ? 'low' : normalizeConfidence(comp.confidence, defaultConfidence);
-  if (count && confidence === 'high') confidence = 'medium';
-  const basis = outOfBounds ? 'out_of_bounds' : !count ? undefined : portion === 'standard' ? 'standard' : 'count';
+  if (counted && confidence === 'high') confidence = 'medium';
+  const basis = outOfBounds ? 'out_of_bounds' : !counted ? undefined : portion === 'standard' ? 'standard' : 'count';
 
   return {
     id: `item-${idx + 1}`,
@@ -119,7 +119,7 @@ export function componentToItem(
     is_corrected: false,
     needs_carb_check: matchedFood ? undefined : true,
     portion_basis: basis,
-    portion_count: basis === 'count' ? count : undefined,
+    portion_count: basis === 'count' ? counted?.count : undefined,
     notes:
       basis === 'out_of_bounds'
         ? 'Portion estimée hors des bornes plausibles : vérifiez le poids.'

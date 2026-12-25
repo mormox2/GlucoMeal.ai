@@ -3872,34 +3872,70 @@ var COUNT_WORDS = new Map(
 );
 var HALF_WORDS = wordSet("demi demie \u0646\u0635\u0641 \u0646\u0635");
 var PLATE_WORDS = wordSet("assiette assiettes plat plats portion portions \u0635\u062D\u0646 \u0635\u062D\u0648\u0646");
+var LINK_WORDS = wordSet("de d du \u0645\u062A\u0627\u0639");
 var PIECE_WORDS = wordSet("piece pieces unite unites \u0643\u0639\u0628\u0629 \u0643\u0639\u0628\u0627\u062A");
+var ONE_BREAD_PIECE = wordSet("morceau bout tarf \u0642\u0637\u0639\u0629 \u0637\u0631\u0641");
+var BREAD_PIECE_WORDS = /* @__PURE__ */ new Set([...ONE_BREAD_PIECE, ...wordSet("morceaux bouts \u0642\u0637\u0639 \u0627\u0637\u0631\u0627\u0641")]);
 var TWO_PLATES = fold("\u0635\u062D\u0646\u064A\u0646");
 var MAX_COUNT = 10;
+var BREAD_PIECE_G = 50;
+var BREAD_IDS = /* @__PURE__ */ new Set(["fec-01", "fec-02", "fec-03", "fec-04"]);
 var WHOLE_SERVING = /^1 (?:grand )?(?:assiette|bol|plat|poêlon|brik|pot|orange|pomme|pièce|losange|beignet|galette|sandwich|makloub|chapati|baguette|œuf|merguez|boulette|côtelette|canette)(?= )/;
-function standardPortionCount(quantityText, foodNames, food) {
+function countedPortion(quantityText, foodNames, food) {
   const singular = (word) => word.replace(/s$/, "");
   const names = words(foodNames).map(singular);
   const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
+  const isBread = BREAD_IDS.has(food.id);
   let count;
   let hasPlate = false;
+  let breadPiece;
   for (const word of words(quantityText)) {
     const bare = word.replace(/^و/, "");
     const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, "") : void 0;
+    const isBreadDual = isBread && ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ""));
     let value;
     if (HALF_WORDS.has(word)) value = 0.5;
     else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)));
     else if (word === TWO_PLATES) {
       value = 2;
       hasPlate = true;
+    } else if (isBreadDual) {
+      value = 2;
+      breadPiece = "several";
     } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
     else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
     if (value !== void 0) {
       if (count !== void 0 || !(value > 0 && value <= MAX_COUNT)) return void 0;
       count = value;
     } else if (PLATE_WORDS.has(word)) hasPlate = true;
+    else if (isBread && BREAD_PIECE_WORDS.has(bare)) breadPiece = ONE_BREAD_PIECE.has(bare) ? "one" : "several";
     else if (word === "et" || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return void 0;
   }
-  return hasPlate || isWhole ? count : void 0;
+  if (breadPiece) {
+    const pieces = count ?? (breadPiece === "one" ? 1 : void 0);
+    return pieces === void 0 ? void 0 : { count: pieces, portionG: BREAD_PIECE_G };
+  }
+  return count !== void 0 && (hasPlate || isWhole) ? { count, portionG: standardPortionG(food) } : void 0;
+}
+function breadPiecesIn(phrase, isBreadWord, food) {
+  const tokens = phrase.split(" ");
+  const isPiece = (word) => {
+    const bare = word.replace(/^و/, "");
+    return BREAD_PIECE_WORDS.has(bare) || ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ""));
+  };
+  const isLink = (word) => word !== void 0 && LINK_WORDS.has(word);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isPiece(tokens[i])) continue;
+    const next = isLink(tokens[i + 1]) ? tokens[i + 2] : tokens[i + 1];
+    const start = i > 0 && (asQuantity(tokens[i - 1]) || COUNT_WORDS.has(tokens[i - 1].replace(/^و/, ""))) ? i - 1 : i;
+    const isBefore = next !== void 0 && isBreadWord(next);
+    const isAfter = start > 0 && isBreadWord(tokens[start - 1]) && !isLink(tokens[i + 1]);
+    if (!isBefore && !isAfter) continue;
+    const text = tokens.slice(start, i + 1).join(" ");
+    const portion = countedPortion(text, "", food);
+    if (portion) return { ...portion, text };
+  }
+  return void 0;
 }
 function unclaimedQuantities(description, quantityTexts) {
   return matchQuantities(description, quantityTexts).unclaimed;
@@ -3939,12 +3975,12 @@ function componentToItem(comp, idx, defaultConfidence, portion = "model") {
   const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : void 0);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === "prefix";
-  let count;
-  if (matchedFood && portion === "standard") count = 1;
+  let counted;
+  if (matchedFood && portion === "standard") counted = { count: 1, portionG: standardPortionG(matchedFood) };
   else if (matchedFood && portion === "counted") {
-    count = standardPortionCount(String(comp.quantity_text ?? ""), `${comp.name_fr ?? ""} ${comp.name_ar ?? ""}`, matchedFood);
+    counted = countedPortion(String(comp.quantity_text ?? ""), `${comp.name_fr ?? ""} ${comp.name_ar ?? ""}`, matchedFood);
   }
-  const rawWeight = matchedFood && count ? count * standardPortionG(matchedFood) : Number(comp.estimated_weight_g);
+  const rawWeight = counted ? counted.count * counted.portionG : Number(comp.estimated_weight_g);
   let weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.round(rawWeight) : 100;
   let outOfBounds = !(Number.isFinite(rawWeight) && rawWeight > 0);
   if (weight < PORTION_BOUNDS_G.min || weight > PORTION_BOUNDS_G.max) {
@@ -3953,8 +3989,8 @@ function componentToItem(comp, idx, defaultConfidence, portion = "model") {
   }
   const carbsPer100g = matchedFood ? matchedFood.carbs_per_100g : suggestCarbsPer100g(name);
   let confidence = isApproximate || outOfBounds ? "low" : normalizeConfidence(comp.confidence, defaultConfidence);
-  if (count && confidence === "high") confidence = "medium";
-  const basis = outOfBounds ? "out_of_bounds" : !count ? void 0 : portion === "standard" ? "standard" : "count";
+  if (counted && confidence === "high") confidence = "medium";
+  const basis = outOfBounds ? "out_of_bounds" : !counted ? void 0 : portion === "standard" ? "standard" : "count";
   return {
     id: `item-${idx + 1}`,
     food_id: matchedFood?.id,
@@ -3970,7 +4006,7 @@ function componentToItem(comp, idx, defaultConfidence, portion = "model") {
     is_corrected: false,
     needs_carb_check: matchedFood ? void 0 : true,
     portion_basis: basis,
-    portion_count: basis === "count" ? count : void 0,
+    portion_count: basis === "count" ? counted?.count : void 0,
     notes: basis === "out_of_bounds" ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : basis === "standard" ? "Quantit\xE9 non indiqu\xE9e : portion standard, \xE0 ajuster \xE0 votre assiette." : void 0
   };
 }
@@ -4275,6 +4311,7 @@ function leftovers(q, consumed) {
     numbers: tokens.filter((t) => /\d/.test(t))
   };
 }
+var BREAD_SLICE_G = 35;
 var NUMBER_WORDS = new Set(
   ["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "double", "demi", "moitie", "\u0632\u0648\u0632", "\u062B\u0644\u0627\u062B\u0629", "\u0646\u0635\u0641"].map((w) => fold(w))
 );
@@ -4284,7 +4321,7 @@ function parseTextLocally(input) {
   const q = ` ${original} `.replace(NEGATION, (_match, food) => {
     negated.push(food);
     return "";
-  }).replace(/\s+/g, " ").trim();
+  }).replace(/(\d)(?=(?:morceau|bout))/g, "$1 ").replace(/\s+/g, " ").trim();
   const consumed = [];
   const has = (matcher) => {
     const found = matches(q, matcher);
@@ -4331,14 +4368,19 @@ function parseTextLocally(input) {
   else if (has(POTATO)) addStandard("fec-10");
   const hasLablabi = has(LABLABI);
   if (has(BREAD)) {
-    const countMatch = q.match(/(\d+)\s?(tranche|tranches|morceau|morceaux|bout|bouts)(?=\s|$)/);
-    const isTabouna = has(TABOUNA);
-    if (hasLablabi && !countMatch) {
+    const bread = dbItem(has(TABOUNA) ? "fec-04" : "fec-01");
+    const pieces = breadPiecesIn(q, (word) => matches(word, BREAD), bread);
+    const slices = pieces ? null : q.match(/(\d+)\s?(?:tranches?)(?=\s|$)/);
+    if (hasLablabi && !pieces && !slices) {
       notes.push("Pain du lablabi d\xE9j\xE0 inclus dans le plat.");
+    } else if (pieces) {
+      consumed.push({ words: [pieces.text] });
+      add(pieces.count * pieces.portionG, bread);
+    } else if (slices) {
+      consumed.push({ words: [slices[1], slices[0]] });
+      add(Math.min(10, parseInt(slices[1], 10)) * BREAD_SLICE_G, bread);
     } else {
-      const count = countMatch ? Math.min(10, parseInt(countMatch[1], 10)) : 2;
-      if (countMatch) consumed.push({ words: [countMatch[1], countMatch[0]] });
-      add(count * 35, dbItem(isTabouna ? "fec-04" : "fec-01"));
+      add(standardPortionG(bread), bread);
     }
   }
   if (hasLablabi) addStandard("plat-03");
