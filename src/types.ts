@@ -47,6 +47,8 @@ export interface MealComponentItem {
   notes?: string;
   glycemic_index?: number;
   needs_carb_check?: boolean; // Aliment absent de la base : glucides à renseigner avant toute dose
+  portion_basis?: 'standard' | 'count' | 'out_of_bounds'; // Origine du poids proposé (voir portionNotice)
+  portion_count?: number; // Nombre de portions standard comptées
 }
 
 export interface HabitReference {

@@ -1,7 +1,8 @@
 import { Type } from '@google/genai';
 import { AiProviders, generateJson, parseImageDataUrl } from './ai';
 import { AiComponent, MealAnalysis, MealItem, componentToItem, hasLowConfidenceItem, totalCarbs } from './mealItems';
-import { hasOnlyNeutralWords, unclaimedQuantities } from './standardPortions';
+import { hasOnlyNeutralWords, sharedQuantities, unclaimedQuantities } from './standardPortions';
+import { findFoodMatch } from '../src/data/tunisianFoodDatabase';
 
 /**
  * Échec d'analyse : aucune estimation de glucides n'est renvoyée (jamais de valeur par défaut).
@@ -147,6 +148,12 @@ export async function analyzeMealPhoto(ai: AiProviders, image: unknown): Promise
   };
 }
 
+/** Faux seulement pour un aliment de la base presque sans glucides (viande, légumes de couscous). */
+function hasSignificantCarbs(component: AiComponent): boolean {
+  const food = (findFoodMatch(String(component.name_fr ?? '')) || findFoodMatch(String(component.name_ar ?? '')))?.item;
+  return !food || food.carbs_per_100g > 5;
+}
+
 /**
  * Analyse d'une description de repas (texte ou transcription vocale). La description est envoyée
  * comme message utilisateur séparé des consignes (protection contre l'injection de consignes).
@@ -180,14 +187,26 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
   const quantityOf = (component: AiComponent) => String(component.quantity_text ?? '');
   const foodNames = components.map((c) => `${c.name_fr ?? ''} ${c.name_ar ?? ''}`).join(' ');
   const unclaimed = unclaimedQuantities(text, components.map(quantityOf));
+  // « Deux assiettes » de couscous et de viande : la viande, presque sans glucides, ne fausse pas la dose
+  const shared = sharedQuantities(text, components.filter(hasSignificantCarbs).map(quantityOf));
+  const isReliable = unclaimed.length === 0 && shared.length === 0;
+  const portionOf = (component: AiComponent) =>
+    !isReliable ? 'model' : hasOnlyNeutralWords(quantityOf(component), foodNames) ? 'standard' : 'counted';
+  const reviewWarnings: string[] = [];
+  if (unclaimed.length) {
+    reviewWarnings.push(`Quantité peut-être mal prise en compte : ${unclaimed.join(', ')}. Vérifiez le poids de chaque aliment.`);
+  }
+  if (shared.length) {
+    reviewWarnings.push(`Quantité attribuée à plusieurs aliments : ${shared.join(', ')}. Vérifiez le poids de chacun.`);
+  }
 
   const { items, total, hasLow } = buildAnalysis(
     components,
     (component, idx) =>
-      componentToItem(component, idx, 'medium', unclaimed.length === 0 && hasOnlyNeutralWords(quantityOf(component), foodNames)),
+      componentToItem(component, idx, 'medium', portionOf(component)),
     'Aucun aliment reconnu dans votre description. Précisez les aliments ou ajoutez-les manuellement depuis la base.'
   );
-  const overall = hasLow || unclaimed.length > 0 ? 'low' : items.some((item) => item.confidence === 'medium') ? 'medium' : 'high';
+  const overall = hasLow || !isReliable ? 'low' : items.some((item) => item.confidence === 'medium') ? 'medium' : 'high';
   return {
     meal_name: String(parsed.meal_name || 'Repas décrit').slice(0, 120),
     items,
@@ -200,9 +219,7 @@ export async function analyzeMealText(ai: AiProviders, text: string, isArabic: b
         : overall === 'medium'
           ? 'Portions standard ou estimées quand la quantité n’est pas indiquée : ajustez chaque poids avant de valider.'
           : 'Vérifiez chaque portion avant de valider.',
-    review_warnings: unclaimed.length
-      ? [`Quantité peut-être mal prise en compte : ${unclaimed.join(', ')}. Vérifiez le poids de chaque aliment.`]
-      : undefined,
+    review_warnings: reviewWarnings.length ? reviewWarnings : undefined,
     ai_model: model,
   };
 }

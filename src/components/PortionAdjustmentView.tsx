@@ -54,7 +54,7 @@ import {
 import { recordPatientPortionCorrection } from '../utils/activeLearning';
 import { fetchCurrentCGMReading, loadCGMConfig } from '../utils/cgmService';
 import { scheduleH2Reminder } from '../utils/h2Reminder';
-import { PORTION_BOUNDS_G, parsePortionWeight, parseCarbsPer100g } from '../utils/portion';
+import { portionNotice, PORTION_BOUNDS_G, parsePortionWeight, parseCarbsPer100g } from '../utils/portion';
 import { HealthySubstitutionsCard } from './HealthySubstitutionsCard';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -543,6 +543,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
             const isDraftInvalid = draft !== undefined && parsePortionWeight(draft) === null;
             const carbDraft = carbDrafts[item.id] ?? (item.carbs_per_100g > 0 ? String(item.carbs_per_100g) : '');
             const typedCarbs = parseCarbsPer100g(carbDraft);
+            const notice = portionNotice(item, language);
 
             return (
               <div
@@ -619,6 +620,9 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                         </button>
                       </div>
                     )}
+
+                    {/* Poids supposé ou calculé : toujours visible, même en affichage compact, car il change la dose */}
+                    {notice && <p className="mt-1 text-xs font-medium text-amber-800">{notice}</p>}
 
                     {/* Learning feedback chip */}
                     {!isIngredientsCompact && isCorrected && (
