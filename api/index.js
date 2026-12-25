@@ -3775,7 +3775,7 @@ var PORTION_BOUNDS_G = { min: 5, max: 1500 };
 
 // server/standardPortions.ts
 function fold(input) {
-  return normalizeCulinaryTerm(input).replace(/œ/g, "oe").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}.,]+/gu, " ").replace(/\s+/g, " ").trim();
+  return normalizeCulinaryTerm(input).replace(/œ/g, "oe").normalize("NFD").replace(/[̀-ͯ\u0653-\u0655]/g, "").replace(/[^\p{L}\p{N}.,]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 var DESCRIPTION_PORTIONS_G = {
   "fec-07": 220,
@@ -3812,7 +3812,7 @@ var QUANTITY_WORDS = wordSet(`
   zouz jouz noss barcha chwaya kbir kbira sghir sghira tarf
   \u0632\u0648\u0632 \u062C\u0648\u0632 \u062B\u0644\u0627\u062B\u0629 \u062B\u0644\u0627\u062B \u062A\u0644\u0627\u062B\u0629 \u0627\u0631\u0628\u0639\u0629 \u0627\u0631\u0628\u0639 \u062E\u0645\u0633\u0629 \u062E\u0645\u0633 \u0633\u062A\u0629 \u0633\u0628\u0639\u0629 \u062B\u0645\u0627\u0646\u064A\u0629 \u062A\u0633\u0639\u0629 \u0639\u0634\u0631\u0629 \u0646\u0635\u0641 \u0646\u0635 \u0631\u0628\u0639 \u062B\u0644\u062B \u0636\u0639\u0641 \u062F\u0648\u0628\u0644
   \u0634\u0648\u064A\u0629 \u0628\u0631\u0634\u0629 \u0642\u0644\u064A\u0644 \u0643\u062B\u064A\u0631 \u0643\u0628\u064A\u0631 \u0643\u0628\u064A\u0631\u0629 \u0635\u063A\u064A\u0631 \u0635\u063A\u064A\u0631\u0629 \u0643\u0627\u0633 \u0643\u064A\u0633\u0627\u0646 \u0637\u0627\u0633\u0629 \u0642\u0637\u0639\u0629 \u0642\u0637\u0639 \u0637\u0631\u0641 \u0627\u0637\u0631\u0627\u0641 \u0643\u0639\u0628\u0629 \u0643\u0639\u0628\u0627\u062A \u0645\u063A\u0631\u0641\u0629 \u0645\u063A\u0627\u0631\u0641
-  \u0645\u0644\u0639\u0642\u0629 \u0645\u0644\u0627\u0639\u0642 \u062F\u0628\u0648\u0632\u0629 \u062D\u0643\u0629 \u0643\u064A\u0644\u0648 \u0644\u062A\u0631 \u063A\u0631\u0627\u0645 \u0635\u062D\u0648\u0646
+  \u0634\u0631\u064A\u062D\u0629 \u0634\u0631\u0627\u0626\u062D \u0645\u0644\u0639\u0642\u0629 \u0645\u0644\u0627\u0639\u0642 \u062F\u0628\u0648\u0632\u0629 \u062D\u0643\u0629 \u0643\u064A\u0644\u0648 \u0644\u062A\u0631 \u063A\u0631\u0627\u0645 \u0635\u062D\u0648\u0646
 `);
 var NOT_A_QUANTITY = /(?<= )(?:petits? (?:dejeuners?|pois|beurres?|suisses?)|grands? (?:meres?|peres?))(?= )/g;
 var ARABIC_DUAL = /^\p{L}{3,}ين$/u;
@@ -3874,58 +3874,82 @@ var HALF_WORDS = wordSet("demi demie \u0646\u0635\u0641 \u0646\u0635");
 var PLATE_WORDS = wordSet("assiette assiettes plat plats portion portions \u0635\u062D\u0646 \u0635\u062D\u0648\u0646");
 var LINK_WORDS = wordSet("de d du \u0645\u062A\u0627\u0639");
 var PIECE_WORDS = wordSet("piece pieces unite unites \u0643\u0639\u0628\u0629 \u0643\u0639\u0628\u0627\u062A");
-var ONE_BREAD_PIECE = wordSet("morceau bout tarf \u0642\u0637\u0639\u0629 \u0637\u0631\u0641");
-var BREAD_PIECE_WORDS = /* @__PURE__ */ new Set([...ONE_BREAD_PIECE, ...wordSet("morceaux bouts \u0642\u0637\u0639 \u0627\u0637\u0631\u0627\u0641")]);
 var TWO_PLATES = fold("\u0635\u062D\u0646\u064A\u0646");
 var MAX_COUNT = 10;
-var BREAD_PIECE_G = 50;
-var BREAD_IDS = /* @__PURE__ */ new Set(["fec-01", "fec-02", "fec-03", "fec-04"]);
+var BREAD_UNITS = [
+  {
+    portionG: 50,
+    one: wordSet("morceau bout tarf \u0642\u0637\u0639\u0629 \u0637\u0631\u0641"),
+    several: wordSet("morceaux bouts \u0642\u0637\u0639 \u0627\u0637\u0631\u0627\u0641"),
+    foodIds: /* @__PURE__ */ new Set(["fec-01", "fec-02", "fec-03", "fec-04"])
+  },
+  {
+    portionG: 35,
+    one: wordSet("tranche \u0634\u0631\u064A\u062D\u0629"),
+    several: wordSet("tranches \u0634\u0631\u0627\u0626\u062D \u0634\u0631\u064A\u062D"),
+    foodIds: /* @__PURE__ */ new Set(["fec-01", "fec-02", "fec-04"])
+  }
+];
+function breadUnitOf(word) {
+  const bare = word.replace(/^و/, "");
+  const dualStem = ARABIC_DUAL.test(bare) ? bare.replace(/ت?ين$/, "") : void 0;
+  for (const unit of BREAD_UNITS) {
+    if (unit.one.has(bare)) return { unit, amount: "one" };
+    if (unit.several.has(bare)) return { unit, amount: "several" };
+    if (dualStem && (unit.one.has(dualStem) || unit.several.has(dualStem))) return { unit, amount: "two" };
+  }
+  return void 0;
+}
+function isSandwichBread(text) {
+  return words(text).some((word) => word === "mie" || word.endsWith("\u062A\u0648\u0633\u062A"));
+}
+var SANDWICH_BREAD_WARNING = "Pain de mie : v\xE9rifiez le poids d\u2019une tranche et ses glucides sur l\u2019\xE9tiquette du paquet.";
+function hasBreadUnit(quantityText) {
+  return words(quantityText).some((word) => breadUnitOf(word));
+}
 var WHOLE_SERVING = /^1 (?:grand )?(?:assiette|bol|plat|poêlon|brik|pot|orange|pomme|pièce|losange|beignet|galette|sandwich|makloub|chapati|baguette|œuf|merguez|boulette|côtelette|canette)(?= )/;
 function countedPortion(quantityText, foodNames, food) {
   const singular = (word) => word.replace(/s$/, "");
   const names = words(foodNames).map(singular);
   const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
-  const isBread = BREAD_IDS.has(food.id);
   let count;
   let hasPlate = false;
-  let breadPiece;
+  let bread;
   for (const word of words(quantityText)) {
     const bare = word.replace(/^و/, "");
     const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, "") : void 0;
-    const isBreadDual = isBread && ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ""));
+    const found = breadUnitOf(word);
+    const breadUnit = found?.unit.foodIds.has(food.id) ? found : void 0;
     let value;
     if (HALF_WORDS.has(word)) value = 0.5;
     else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)));
     else if (word === TWO_PLATES) {
       value = 2;
       hasPlate = true;
-    } else if (isBreadDual) {
-      value = 2;
-      breadPiece = "several";
-    } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
+    } else if (breadUnit?.amount === "two") value = 2;
+    else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
     else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
+    if (breadUnit) {
+      if (bread) return void 0;
+      bread = breadUnit;
+    }
     if (value !== void 0) {
       if (count !== void 0 || !(value > 0 && value <= MAX_COUNT)) return void 0;
       count = value;
     } else if (PLATE_WORDS.has(word)) hasPlate = true;
-    else if (isBread && BREAD_PIECE_WORDS.has(bare)) breadPiece = ONE_BREAD_PIECE.has(bare) ? "one" : "several";
-    else if (word === "et" || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return void 0;
+    else if (word === "et" || !(breadUnit || NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return void 0;
   }
-  if (breadPiece) {
-    const pieces = count ?? (breadPiece === "one" ? 1 : void 0);
-    return pieces === void 0 ? void 0 : { count: pieces, portionG: BREAD_PIECE_G };
+  if (bread) {
+    const pieces = count ?? (bread.amount === "one" ? 1 : void 0);
+    return pieces === void 0 ? void 0 : { count: pieces, portionG: bread.unit.portionG };
   }
   return count !== void 0 && (hasPlate || isWhole) ? { count, portionG: standardPortionG(food) } : void 0;
 }
 function breadPiecesIn(phrase, isBreadWord, food) {
   const tokens = phrase.split(" ");
-  const isPiece = (word) => {
-    const bare = word.replace(/^و/, "");
-    return BREAD_PIECE_WORDS.has(bare) || ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ""));
-  };
   const isLink = (word) => word !== void 0 && LINK_WORDS.has(word);
   for (let i = 0; i < tokens.length; i++) {
-    if (!isPiece(tokens[i])) continue;
+    if (!breadUnitOf(tokens[i])) continue;
     const next = isLink(tokens[i + 1]) ? tokens[i + 2] : tokens[i + 1];
     const start = i > 0 && (asQuantity(tokens[i - 1]) || COUNT_WORDS.has(tokens[i - 1].replace(/^و/, ""))) ? i - 1 : i;
     const isBefore = next !== void 0 && isBreadWord(next);
@@ -4166,7 +4190,9 @@ ${langInstruction}`
   const unclaimed = unclaimedQuantities(text, components.map(quantityOf));
   const shared = sharedQuantities(text, components.filter(hasSignificantCarbs).map(quantityOf));
   const isReliable = unclaimed.length === 0 && shared.length === 0;
-  const portionOf = (component) => !isReliable ? "model" : hasOnlyNeutralWords(quantityOf(component), foodNames) ? "standard" : "counted";
+  const hasSandwichBread = isSandwichBread(text);
+  const keepsModelWeight = (component) => hasSandwichBread && (isSandwichBread(`${component.name_fr ?? ""} ${component.name_ar ?? ""}`) || hasBreadUnit(quantityOf(component)));
+  const portionOf = (component) => !isReliable || keepsModelWeight(component) ? "model" : hasOnlyNeutralWords(quantityOf(component), foodNames) ? "standard" : "counted";
   const reviewWarnings = [];
   if (unclaimed.length) {
     reviewWarnings.push(`Quantit\xE9 peut-\xEAtre mal prise en compte : ${unclaimed.join(", ")}. V\xE9rifiez le poids de chaque aliment.`);
@@ -4174,6 +4200,7 @@ ${langInstruction}`
   if (shared.length) {
     reviewWarnings.push(`Quantit\xE9 attribu\xE9e \xE0 plusieurs aliments : ${shared.join(", ")}. V\xE9rifiez le poids de chacun.`);
   }
+  if (hasSandwichBread) reviewWarnings.push(SANDWICH_BREAD_WARNING);
   const { items, total, hasLow } = buildAnalysis(
     components,
     (component, idx) => componentToItem(component, idx, "medium", portionOf(component)),
@@ -4311,7 +4338,6 @@ function leftovers(q, consumed) {
     numbers: tokens.filter((t) => /\d/.test(t))
   };
 }
-var BREAD_SLICE_G = 35;
 var NUMBER_WORDS = new Set(
   ["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "double", "demi", "moitie", "\u0632\u0648\u0632", "\u062B\u0644\u0627\u062B\u0629", "\u0646\u0635\u0641"].map((w) => fold(w))
 );
@@ -4321,7 +4347,7 @@ function parseTextLocally(input) {
   const q = ` ${original} `.replace(NEGATION, (_match, food) => {
     negated.push(food);
     return "";
-  }).replace(/(\d)(?=(?:morceau|bout))/g, "$1 ").replace(/\s+/g, " ").trim();
+  }).replace(/(\d)(?=(?:morceau|bout|tranche))/g, "$1 ").replace(/\s+/g, " ").trim();
   const consumed = [];
   const has = (matcher) => {
     const found = matches(q, matcher);
@@ -4370,15 +4396,11 @@ function parseTextLocally(input) {
   if (has(BREAD)) {
     const bread = dbItem(has(TABOUNA) ? "fec-04" : "fec-01");
     const pieces = breadPiecesIn(q, (word) => matches(word, BREAD), bread);
-    const slices = pieces ? null : q.match(/(\d+)\s?(?:tranches?)(?=\s|$)/);
-    if (hasLablabi && !pieces && !slices) {
+    if (hasLablabi && !pieces) {
       notes.push("Pain du lablabi d\xE9j\xE0 inclus dans le plat.");
     } else if (pieces) {
       consumed.push({ words: [pieces.text] });
       add(pieces.count * pieces.portionG, bread);
-    } else if (slices) {
-      consumed.push({ words: [slices[1], slices[0]] });
-      add(Math.min(10, parseInt(slices[1], 10)) * BREAD_SLICE_G, bread);
     } else {
       add(standardPortionG(bread), bread);
     }
@@ -4399,12 +4421,15 @@ function parseTextLocally(input) {
   if (volumeText && extractDrinkVolumeMl(q) && matches(q, SODA)) {
     consumed.push({ words: [volumeText[0], volumeText[1], volumeText[2]] });
   }
+  const hasSandwichBread = isSandwichBread(q);
+  if (hasSandwichBread) consumed.push({ words: ["mie"], arabic: ["\u062A\u0648\u0633\u062A"] });
   const { unknown, numbers } = leftovers(q, consumed);
   const quantities = [...numbers, ...unknown.filter((t) => NUMBER_WORDS.has(t))];
   const unknownWords = unknown.filter((t) => !NUMBER_WORDS.has(t));
   const reviewWarnings = ["Analyse IA indisponible : portions standard, v\xE9rifiez chaque aliment et son poids."];
   if (unknownWords.length) reviewWarnings.push(`Non reconnu, \xE0 ajouter \xE0 la main si c\u2019est un aliment : ${unknownWords.join(", ")}.`);
   if (quantities.length) reviewWarnings.push(`Quantit\xE9 non prise en compte : ${quantities.join(", ")}. Corrigez le poids.`);
+  if (hasSandwichBread) reviewWarnings.push(SANDWICH_BREAD_WARNING);
   if (negated.length) reviewWarnings.push(`Non compt\xE9, comme demand\xE9 : ${negated.join(", ")}.`);
   if (hasLablabi && negated.some((food) => /pain|khobz|خبز/.test(food))) {
     reviewWarnings.push("Le lablabi standard contient du pain : ajustez son poids ou ses glucides.");

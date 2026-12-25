@@ -12,7 +12,8 @@ export function fold(input: string): string {
   return normalizeCulinaryTerm(input)
     .replace(/œ/g, 'oe')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    // Accents latins, puis hamza et madda arabes (« شرائح » resterait sinon coupé en deux mots)
+    .replace(/[̀-ͯ\u0653-\u0655]/g, '')
     .replace(/[^\p{L}\p{N}.,]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -52,7 +53,7 @@ const QUANTITY_WORDS = wordSet(`
   zouz jouz noss barcha chwaya kbir kbira sghir sghira tarf
   زوز جوز ثلاثة ثلاث تلاثة اربعة اربع خمسة خمس ستة سبعة ثمانية تسعة عشرة نصف نص ربع ثلث ضعف دوبل
   شوية برشة قليل كثير كبير كبيرة صغير صغيرة كاس كيسان طاسة قطعة قطع طرف اطراف كعبة كعبات مغرفة مغارف
-  ملعقة ملاعق دبوزة حكة كيلو لتر غرام صحون
+  شريحة شرائح ملعقة ملاعق دبوزة حكة كيلو لتر غرام صحون
 `);
 
 // Expressions où « petit » ou « grand » ne décrit pas une quantité
@@ -115,15 +116,58 @@ const HALF_WORDS = wordSet('demi demie نصف نص');
 const PLATE_WORDS = wordSet('assiette assiettes plat plats portion portions صحن صحون');
 const LINK_WORDS = wordSet('de d du متاع');
 const PIECE_WORDS = wordSet('piece pieces unite unites كعبة كعبات');
-// « Des morceaux » ne dit pas combien : seul le singulier vaut un morceau sans nombre
-const ONE_BREAD_PIECE = wordSet('morceau bout tarf قطعة طرف');
-const BREAD_PIECE_WORDS = new Set([...ONE_BREAD_PIECE, ...wordSet('morceaux bouts قطع اطراف')]);
 const TWO_PLATES = fold('صحنين');
 const MAX_COUNT = 10;
 
-/** Poids d'un morceau de pain, validé par un soignant le 25/12/2026. Une tranche n'est pas concernée. */
-const BREAD_PIECE_G = 50;
-const BREAD_IDS = new Set(['fec-01', 'fec-02', 'fec-03', 'fec-04']);
+interface BreadUnit {
+  portionG: number;
+  /** « Des morceaux » ne dit pas combien : seul le singulier vaut une unité sans nombre */
+  one: Set<string>;
+  several: Set<string>;
+  foodIds: Set<string>;
+}
+
+// Poids validés par un soignant le 25/12/2026. Une rondelle de baguette est plus petite qu'une tranche de pain :
+// sans poids validé, elle reste estimée par le modèle.
+const BREAD_UNITS: BreadUnit[] = [
+  {
+    portionG: 50,
+    one: wordSet('morceau bout tarf قطعة طرف'),
+    several: wordSet('morceaux bouts قطع اطراف'),
+    foodIds: new Set(['fec-01', 'fec-02', 'fec-03', 'fec-04']),
+  },
+  {
+    portionG: 35,
+    one: wordSet('tranche شريحة'),
+    several: wordSet('tranches شرائح شريح'),
+    foodIds: new Set(['fec-01', 'fec-02', 'fec-04']),
+  },
+];
+
+/** Morceau ou tranche de pain désigné par un mot : « tranches », « وقطعتين » (duel). */
+function breadUnitOf(word: string): { unit: BreadUnit; amount: 'one' | 'two' | 'several' } | undefined {
+  const bare = word.replace(/^و/, '');
+  const dualStem = ARABIC_DUAL.test(bare) ? bare.replace(/ت?ين$/, '') : undefined;
+  for (const unit of BREAD_UNITS) {
+    if (unit.one.has(bare)) return { unit, amount: 'one' };
+    if (unit.several.has(bare)) return { unit, amount: 'several' };
+    if (dualStem && (unit.one.has(dualStem) || unit.several.has(dualStem))) return { unit, amount: 'two' };
+  }
+  return undefined;
+}
+
+/** Pain de mie : ses tranches vont de 20 à 40 g selon le paquet, aucune portion standard ne convient. */
+export function isSandwichBread(text: string): boolean {
+  return words(text).some((word) => word === 'mie' || word.endsWith('توست'));
+}
+
+export const SANDWICH_BREAD_WARNING =
+  'Pain de mie : vérifiez le poids d’une tranche et ses glucides sur l’étiquette du paquet.';
+
+/** Vrai si la quantité est un nombre de morceaux ou de tranches. */
+export function hasBreadUnit(quantityText: string): boolean {
+  return words(quantityText).some((word) => breadUnitOf(word));
+}
 
 // Aliments dont la portion de la base est une pièce ou une assiette entière : « deux briks » vaut deux portions.
 // « trois dattes » n'en vaut pas trois (la portion en compte déjà 3), ni « deux pains » (la portion est un morceau).
@@ -144,45 +188,46 @@ export function countedPortion(quantityText: string, foodNames: string, food: Fo
   const singular = (word: string) => word.replace(/s$/, '');
   const names = words(foodNames).map(singular);
   const isWhole = WHOLE_SERVING.test(food.serving_unit_description);
-  const isBread = BREAD_IDS.has(food.id);
   let count: number | undefined;
   let hasPlate = false;
-  let breadPiece: 'one' | 'several' | undefined;
+  let bread: ReturnType<typeof breadUnitOf>;
   for (const word of words(quantityText)) {
     const bare = word.replace(/^و/, '');
     const dualStem = ARABIC_DUAL.test(word) ? word.replace(/ت?ين$/, '') : undefined;
-    const isBreadDual = isBread && ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, ''));
+    const found = breadUnitOf(word);
+    const breadUnit = found?.unit.foodIds.has(food.id) ? found : undefined;
     let value: number | undefined;
     if (HALF_WORDS.has(word)) value = 0.5;
     else if (/^\p{Nd}+$/u.test(word)) value = Number(word.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660)));
     else if (word === TWO_PLATES) {
       value = 2;
       hasPlate = true;
-    } else if (isBreadDual) {
-      value = 2;
-      breadPiece = 'several';
-    } else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
+    } else if (breadUnit?.amount === 'two') value = 2;
+    else if (dualStem && isWhole && names.some((name) => name.startsWith(dualStem))) value = 2;
     else value = COUNT_WORDS.get(word) ?? COUNT_WORDS.get(bare);
 
+    if (breadUnit) {
+      if (bread) return undefined;
+      bread = breadUnit;
+    }
     if (value !== undefined) {
       // Deux nombres (« deux ou trois ») ou un nombre hors limites (« 250 ») : pas un simple compte
       if (count !== undefined || !(value > 0 && value <= MAX_COUNT)) return undefined;
       count = value;
     } else if (PLATE_WORDS.has(word)) hasPlate = true;
-    else if (isBread && BREAD_PIECE_WORDS.has(bare)) breadPiece = ONE_BREAD_PIECE.has(bare) ? 'one' : 'several';
     // « une assiette et demie » n'est pas une demi-assiette
-    else if (word === 'et' || !(NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return undefined;
+    else if (word === 'et' || !(breadUnit || NEUTRAL_WORDS.has(word) || PIECE_WORDS.has(word) || names.includes(singular(word)))) return undefined;
   }
-  if (breadPiece) {
-    const pieces = count ?? (breadPiece === 'one' ? 1 : undefined);
-    return pieces === undefined ? undefined : { count: pieces, portionG: BREAD_PIECE_G };
+  if (bread) {
+    const pieces = count ?? (bread.amount === 'one' ? 1 : undefined);
+    return pieces === undefined ? undefined : { count: pieces, portionG: bread.unit.portionG };
   }
   return count !== undefined && (hasPlate || isWhole) ? { count, portionG: standardPortionG(food) } : undefined;
 }
 
 /**
- * Morceaux de pain cités dans une phrase (« ojja et deux morceaux de pain », « pain 2 morceaux »), pour l'analyse de
- * secours. « Deux morceaux de viande et du pain » n'en cite pas. `text` reprend les mots de la quantité.
+ * Morceaux ou tranches de pain cités dans une phrase (« ojja et deux morceaux de pain », « pain 2 morceaux »),
+ * pour l'analyse de secours. « Deux morceaux de viande et du pain » n'en cite pas. `text` reprend les mots de la quantité.
  */
 export function breadPiecesIn(
   phrase: string,
@@ -190,13 +235,9 @@ export function breadPiecesIn(
   food: FoodItem
 ): (CountedPortion & { text: string }) | undefined {
   const tokens = phrase.split(' ');
-  const isPiece = (word: string) => {
-    const bare = word.replace(/^و/, '');
-    return BREAD_PIECE_WORDS.has(bare) || (ARABIC_DUAL.test(bare) && BREAD_PIECE_WORDS.has(bare.replace(/ت?ين$/, '')));
-  };
   const isLink = (word: string | undefined) => word !== undefined && LINK_WORDS.has(word);
   for (let i = 0; i < tokens.length; i++) {
-    if (!isPiece(tokens[i])) continue;
+    if (!breadUnitOf(tokens[i])) continue;
     const next = isLink(tokens[i + 1]) ? tokens[i + 2] : tokens[i + 1];
     const start = i > 0 && (asQuantity(tokens[i - 1]) || COUNT_WORDS.has(tokens[i - 1].replace(/^و/, ''))) ? i - 1 : i;
     const isBefore = next !== undefined && isBreadWord(next);
