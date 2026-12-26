@@ -3034,6 +3034,89 @@ var TUNISIAN_FOOD_DATABASE = [
     serving_unit_description: "1 baguette farcie moyenne (240 g \u2248 70 g glucides)",
     glycemic_index: 66,
     glycemic_load: 46
+  },
+  // Glucides de ces cinq fiches déclarés validés par un soignant le 2026-12-26
+  {
+    id: "viande-poisson-frit",
+    name_fr: "Poisson frit (farin\xE9)",
+    name_ar: "\u062D\u0648\u062A \u0645\u0642\u0644\u064A",
+    name_tn: "Hout mokli",
+    aliases: ["poisson frit", "poisson farin\xE9", "poisson farin\xE9 frit", "friture de poisson", "sardines frites", "sardine frite", "\u0633\u0645\u0643 \u0645\u0642\u0644\u064A", "\u0633\u0631\u062F\u064A\u0646 \u0645\u0642\u0644\u064A"],
+    category: "viandes_proteines",
+    carbs_per_100g: 5,
+    needs_carb_check: true,
+    // 0,5 g sans enrobage, 13 g avec de la chapelure
+    protein_per_100g: 23.1,
+    fat_per_100g: 3.6,
+    fiber_per_100g: 0.2,
+    default_portion_g: 150,
+    source: "CoFID (poisson farin\xE9 frit) / CIQUAL",
+    confidence_base: "medium",
+    serving_unit_description: "1 portion de poisson farin\xE9 frit (150 g \u2248 8 g glucides)"
+  },
+  {
+    id: "viande-poisson-pane",
+    name_fr: "Poisson pan\xE9 (chapelure)",
+    name_ar: "\u062D\u0648\u062A \u0628\u0627\u0646\u064A\u0647",
+    name_tn: "Hout pan\xE9",
+    aliases: ["poisson pan\xE9", "poisson pan\xE9 frit", "poisson frit pan\xE9", "\u0633\u0645\u0643 \u0628\u0627\u0646\u064A\u0647", "\u062D\u0648\u062A \u0645\u0642\u0644\u064A \u0628\u0627\u0644\u0628\u0642\u0633\u0645\u0627\u0637", "\u0633\u0645\u0643 \u0645\u0642\u0644\u064A \u0628\u0627\u0644\u0628\u0642\u0633\u0645\u0627\u0637"],
+    category: "viandes_proteines",
+    carbs_per_100g: 13,
+    protein_per_100g: 12.6,
+    fat_per_100g: 9.6,
+    fiber_per_100g: 0.9,
+    default_portion_g: 150,
+    source: "CIQUAL",
+    confidence_base: "high",
+    serving_unit_description: "1 portion de poisson pan\xE9 (150 g \u2248 20 g glucides)"
+  },
+  {
+    id: "legume-salade-verte",
+    name_fr: "Salade verte (sans sauce)",
+    name_ar: "\u0633\u0644\u0627\u0637\u0629 \u062E\u0636\u0631\u0627\u0621",
+    name_tn: "Slata khadhra",
+    aliases: ["salade verte", "salades vertes", "laitue", "feuilles de salade", "feuilles de laitue", "salade et citron", "salade verte et citron"],
+    category: "fruits_legumes",
+    carbs_per_100g: 1.5,
+    protein_per_100g: 1,
+    fat_per_100g: 0.1,
+    fiber_per_100g: 1.3,
+    default_portion_g: 50,
+    source: "CIQUAL",
+    confidence_base: "high",
+    serving_unit_description: "1 petite assiette (50 g \u2248 1 g glucides)"
+  },
+  {
+    id: "legume-courge",
+    name_fr: "Courge ou potiron cuit",
+    name_ar: "\u0642\u0631\u0639",
+    name_tn: "Garaa",
+    aliases: ["courge", "courges", "courge cuite", "courge rouge", "potiron", "potirons", "potiron cuit", "citrouille", "courge potiron", "potiron courge", "morceaux de courge", "morceaux de potiron", "\u0642\u0631\u0639 \u0627\u062D\u0645\u0631"],
+    category: "fruits_legumes",
+    carbs_per_100g: 4.5,
+    protein_per_100g: 0.8,
+    fat_per_100g: 0.1,
+    fiber_per_100g: 2,
+    default_portion_g: 100,
+    source: "CIQUAL",
+    confidence_base: "high",
+    serving_unit_description: "1 portion de courge cuite (100 g \u2248 5 g glucides)"
+  },
+  {
+    id: "legume-navet",
+    name_fr: "Navet cuit",
+    name_ar: "\u0644\u0641\u062A",
+    name_tn: "Left",
+    aliases: ["navet", "navets", "navets cuits", "morceaux de navet"],
+    category: "fruits_legumes",
+    carbs_per_100g: 3.5,
+    protein_per_100g: 0.9,
+    fat_per_100g: 0.2,
+    fiber_per_100g: 2.2,
+    default_portion_g: 100,
+    source: "CIQUAL",
+    confidence_base: "high",
+    serving_unit_description: "1 portion de navet cuit (100 g \u2248 4 g glucides)"
   }
 ];
 function normalizeCulinaryTerm(str) {
@@ -3123,7 +3206,14 @@ function negatedTokens(folded) {
   });
   return negated;
 }
-var EXACT_ONLY_ITEM = "div-18";
+var EXACT_ONLY_ITEMS = /* @__PURE__ */ new Set([
+  "div-18",
+  "viande-poisson-frit",
+  "viande-poisson-pane",
+  "legume-salade-verte",
+  "legume-courge",
+  "legume-navet"
+]);
 var EXACT_ONLY_PHRASES = new Set(
   [
     "jus d'orange",
@@ -3137,6 +3227,15 @@ var EXACT_ONLY_PHRASES = new Set(
     "\u0633\u0645\u0643"
   ].map(foldForMatching)
 );
+var FISH_ITEMS = /* @__PURE__ */ new Set(["viande-poisson-frit", "viande-poisson-pane", "viande-poisson-grille"]);
+var FISH_WORDS = /^(?:poissons?|rougets?|merlans?|sardines?|daurades?|dorades?|merous?|mulets?|loups?|maquereaux?|cabillauds?|colins?|lieus?|soles?|limandes?|tilapias?|pangas?)$/;
+var FISH_CUT_WORDS = /^(?:petite?s?|entiers?|filets?|de|du|des|d)$/;
+function asGenericFish(folded) {
+  const tokens = folded.split(" ").filter((t) => !FISH_CUT_WORDS.test(t));
+  const others = tokens.filter((t) => !FISH_WORDS.test(t));
+  if (others.length === tokens.length) return void 0;
+  return ["poisson", ...others.map((t) => t.replace(/^(pane|frit|grille)(?:s|e|es)?$/, (word, root) => /^frites?$/.test(word) ? word : root))].join(" ");
+}
 var matchCandidatesCache = null;
 var COOKED_IN = /\s(?:cuite?|mijotée?)\s+(?:dans|au)\s/i;
 var COOKED_IN_DERJA = /\sfel\s/i;
@@ -3167,7 +3266,7 @@ function getMatchCandidates() {
         item,
         phrase,
         core: significantTokens(phrase).filter((t) => !MATCH_GENERIC_WORDS.has(t)),
-        exactOnly: item.id === EXACT_ONLY_ITEM || EXACT_ONLY_PHRASES.has(phrase),
+        exactOnly: EXACT_ONLY_ITEMS.has(item.id) || EXACT_ONLY_PHRASES.has(phrase),
         primary
       });
     }
@@ -3184,6 +3283,7 @@ function findFoodMatch(query) {
   if (q.replace(/\s/g, "").length < 2) return void 0;
   const qTokens = new Set(significantTokens(q));
   const qNegated = negatedTokens(q);
+  const genericFish = asGenericFish(q);
   let best;
   for (const candidate of getMatchCandidates()) {
     const { phrase, core, item, exactOnly, primary } = candidate;
@@ -3196,6 +3296,8 @@ function findFoodMatch(query) {
     if (phrase === q) {
       score = 1e3 + bonus;
       quality = "exact";
+    } else if (phrase === genericFish && FISH_ITEMS.has(item.id)) {
+      score = 900 + bonus;
     } else if (exactOnly) {
       continue;
     } else if (containsPhrase(q, phrase) && namesTheFood(q, phrase) && // Un mot entre parenthèses (« au miel », « blanc », « Sfax ») ne désigne l'aliment qu'en tête du nom
@@ -4027,7 +4129,7 @@ function componentToItem(comp, idx, defaultConfidence, portion = "model") {
   const name = (comp.name_fr || comp.name_ar || "Aliment").toString().slice(0, 120);
   const match = matchComponent(comp);
   const matchedFood = match?.item;
-  const isApproximate = !match || match.quality === "prefix";
+  const isApproximate = !match || match.quality === "prefix" || Boolean(match.item.needs_carb_check);
   let counted;
   if (matchedFood && portion === "standard") counted = { count: 1, portionG: standardPortionG(matchedFood) };
   else if (matchedFood && portion === "counted") {
@@ -4057,7 +4159,7 @@ function componentToItem(comp, idx, defaultConfidence, portion = "model") {
     confidence,
     original_ai_weight_g: weight,
     is_corrected: false,
-    needs_carb_check: matchedFood ? void 0 : true,
+    needs_carb_check: matchedFood ? matchedFood.needs_carb_check : true,
     portion_basis: basis,
     portion_count: basis === "count" ? counted?.count : void 0,
     notes: basis === "out_of_bounds" ? "Portion estim\xE9e hors des bornes plausibles : v\xE9rifiez le poids." : basis === "standard" ? "Quantit\xE9 non indiqu\xE9e : portion standard, \xE0 ajuster \xE0 votre assiette." : void 0
@@ -4353,6 +4455,7 @@ var ORANGE = { words: ["orange", "oranges"], arabic: ["\u0628\u0631\u062A\u0642\
 var APPLE = { words: ["pomme", "pommes"], arabic: ["\u062A\u0641\u0627\u062D"] };
 var DATES = { words: ["datte", "dattes", "tmar"], arabic: ["\u062A\u0645\u0631"] };
 var NEGATION = /(?<= )(?:sans|ni|pas de|pas d|بدون|بلا|من غير) (?:(?:de|d|du|des|la|le|les|l) )?(pommes? de terre|(?:pain|khobz|خبز)(?: (?:tabouna|طابونة))?|(?!sucre |سكر )\S+)(?= )/g;
+var FRIED_NOT_FRIES = /(?<= )(\S*(?:حوت|سمك|سردين|تريليا|بيض)\S*) \S*مقلي\S*(?= )/g;
 var FILLER = new Set(
   "un une des de du la le les l d et avec a au aux en j ai je mange manger mang\xE9 bu boire pris prendre puis aussi mon ma mes pour ce cette midi soir matin dejeuner diner repas petit petite grand grande moyen moyenne assiette plat bol verre canette bouteille tasse portion part morceau morceaux tranche tranches bout bouts sauce rouge complet sucre sans pas ni peu beaucoup \u0648 \u0635\u062D\u0646 \u0643\u0627\u0633 \u0637\u0627\u0633\u0629 \u0642\u0637\u0639\u0629 \u0637\u0631\u0641 \u0643\u0644\u064A\u062A \u0634\u0631\u0628\u062A \u0645\u0639 \u0645\u062A\u0627\u0639 \u0635\u063A\u064A\u0631 \u0635\u063A\u064A\u0631\u0629 \u0643\u0628\u064A\u0631 \u0643\u0628\u064A\u0631\u0629 \u0641\u064A \u0627\u0644\u063A\u062F\u0627\u0621 \u0627\u0644\u0639\u0634\u0627 \u0633\u0643\u0631".split(" ").map((word) => fold(word))
 );
@@ -4376,7 +4479,7 @@ function parseTextLocally(input) {
   const q = ` ${original} `.replace(NEGATION, (_match, food) => {
     negated.push(food);
     return "";
-  }).replace(/(\d)(?=(?:morceau|bout|tranche))/g, "$1 ").replace(/\s+/g, " ").trim();
+  }).replace(FRIED_NOT_FRIES, "$1").replace(/(\d)(?=(?:morceau|bout|tranche))/g, "$1 ").replace(/\s+/g, " ").trim();
   const consumed = [];
   const has = (matcher) => {
     const found = matches(q, matcher);

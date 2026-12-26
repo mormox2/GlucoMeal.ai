@@ -104,7 +104,7 @@ export function componentToItem(
   const name = (comp.name_fr || comp.name_ar || 'Aliment').toString().slice(0, 120);
   const match = matchComponent(comp);
   const matchedFood = match?.item;
-  const isApproximate = !match || match.quality === 'prefix';
+  const isApproximate = !match || match.quality === 'prefix' || Boolean(match.item.needs_carb_check);
 
   let counted: CountedPortion | undefined;
   if (matchedFood && portion === 'standard') counted = { count: 1, portionG: standardPortionG(matchedFood) };
@@ -138,7 +138,7 @@ export function componentToItem(
     confidence,
     original_ai_weight_g: weight,
     is_corrected: false,
-    needs_carb_check: matchedFood ? undefined : true,
+    needs_carb_check: matchedFood ? matchedFood.needs_carb_check : true,
     portion_basis: basis,
     portion_count: basis === 'count' ? counted?.count : undefined,
     notes:

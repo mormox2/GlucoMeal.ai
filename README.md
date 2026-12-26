@@ -69,7 +69,7 @@ flowchart TD
     A[Patient: Photo / Voix Derja / Texte / Code-barres] --> B[Moteur Vision / NLU: Gemini 2.5 Flash]
     B -->|Décomposition Sémantique| C[Composants Alimentaires Identifiés + Poids Visuels en Grammes]
     C --> D[Moteur Déterministe GlucoMeal]
-    E[(Base nutritionnelle GlucoMeal — 149 aliments)] --> D
+    E[(Base nutritionnelle GlucoMeal — 154 aliments)] --> D
     D -->|Grammes × Glucides/100g| F[Glucides estimés + Index Glycémique]
     F --> G[Vue d'Ajustement par le Patient]
     G --> H[Calculateur de Bolus DT1 : Ratio + Cible + ISF - IOB]
@@ -77,7 +77,7 @@ flowchart TD
 ```
 
 1. **L'IA (Gemini 2.5 Flash) s'occupe de la perception :** Elle identifie visuellement les aliments constitutifs de l'assiette et estime les volumes en grammes.
-2. **Le moteur déterministe calcule les glucides :** Chaque composant est rapproché de la base nutritionnelle de GlucoMeal (149 aliments, valeurs inspirées des tables INNT / CIQUAL). Un composant absent de la base ou dont le poids estimé est hors bornes (5 à 1500 g) est marqué en confiance faible, avec une note invitant à vérifier :
+2. **Le moteur déterministe calcule les glucides :** Chaque composant est rapproché de la base nutritionnelle de GlucoMeal (154 aliments, valeurs inspirées des tables INNT / CIQUAL). Un composant absent de la base ou dont le poids estimé est hors bornes (5 à 1500 g) est marqué en confiance faible, avec une note invitant à vérifier :
    $$\text{Glucides (g)} = \frac{\text{Poids confirmé (g)} \times \text{Teneur aux 100g}}{100}$$
 3. **La précision dépend de l'estimation des poids par l'IA**, qui reste la principale source d'erreur : la formule est exacte, pas le poids.
 4. **Le patient garde le contrôle complet :** Un écran d'ajustement interactif permet de corriger immédiatement le poids de chaque composant avant la validation.
@@ -273,7 +273,7 @@ GlucoMeal.ai/
 │   │   ├── sampleMeals.ts              # Photos et repas de démonstration
 │   │   ├── technicalSpecs.ts           # Spécifications d'architecture médicale
 │   │   ├── tunisianBenchmarkDataset.ts # Dataset étendu de cuisine tunisienne
-│   │   └── tunisianFoodDatabase.ts     # Base nutritionnelle (149 aliments, inspirée INNT / CIQUAL)
+│   │   └── tunisianFoodDatabase.ts     # Base nutritionnelle (154 aliments, inspirée INNT / CIQUAL)
 │   ├── i18n/                   # Trilingue (Français, Arabe/Tunisien, Anglais)
 │   │   ├── LanguageContext.tsx
 │   │   └── translations.ts
