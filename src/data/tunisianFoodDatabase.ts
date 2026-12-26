@@ -2726,6 +2726,88 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
     glycemic_load: 46,
   },
 
+  // Glucides de ces cinq fiches déclarés validés par un soignant le 2026-12-26
+  {
+    id: 'viande-poisson-frit',
+    name_fr: 'Poisson frit (fariné)',
+    name_ar: 'حوت مقلي',
+    name_tn: 'Hout mokli',
+    aliases: ['poisson frit', 'poisson fariné', 'poisson fariné frit', 'friture de poisson', 'sardines frites', 'sardine frite', 'سمك مقلي', 'سردين مقلي'],
+    category: 'viandes_proteines',
+    carbs_per_100g: 5,
+    needs_carb_check: true, // 0,5 g sans enrobage, 13 g avec de la chapelure
+    protein_per_100g: 23.1,
+    fat_per_100g: 3.6,
+    fiber_per_100g: 0.2,
+    default_portion_g: 150,
+    source: 'CoFID (poisson fariné frit) / CIQUAL',
+    confidence_base: 'medium',
+    serving_unit_description: '1 portion de poisson fariné frit (150 g ≈ 8 g glucides)',
+  },
+  {
+    id: 'viande-poisson-pane',
+    name_fr: 'Poisson pané (chapelure)',
+    name_ar: 'حوت بانيه',
+    name_tn: 'Hout pané',
+    aliases: ['poisson pané', 'poisson pané frit', 'poisson frit pané', 'سمك بانيه', 'حوت مقلي بالبقسماط', 'سمك مقلي بالبقسماط'],
+    category: 'viandes_proteines',
+    carbs_per_100g: 13,
+    protein_per_100g: 12.6,
+    fat_per_100g: 9.6,
+    fiber_per_100g: 0.9,
+    default_portion_g: 150,
+    source: 'CIQUAL',
+    confidence_base: 'high',
+    serving_unit_description: '1 portion de poisson pané (150 g ≈ 20 g glucides)',
+  },
+  {
+    id: 'legume-salade-verte',
+    name_fr: 'Salade verte (sans sauce)',
+    name_ar: 'سلاطة خضراء',
+    name_tn: 'Slata khadhra',
+    aliases: ['salade verte', 'salades vertes', 'laitue', 'feuilles de salade', 'feuilles de laitue', 'salade et citron', 'salade verte et citron'],
+    category: 'fruits_legumes',
+    carbs_per_100g: 1.5,
+    protein_per_100g: 1,
+    fat_per_100g: 0.1,
+    fiber_per_100g: 1.3,
+    default_portion_g: 50,
+    source: 'CIQUAL',
+    confidence_base: 'high',
+    serving_unit_description: '1 petite assiette (50 g ≈ 1 g glucides)',
+  },
+  {
+    id: 'legume-courge',
+    name_fr: 'Courge ou potiron cuit',
+    name_ar: 'قرع',
+    name_tn: 'Garaa',
+    aliases: ['courge', 'courges', 'courge cuite', 'courge rouge', 'potiron', 'potirons', 'potiron cuit', 'citrouille', 'courge potiron', 'potiron courge', 'morceaux de courge', 'morceaux de potiron', 'قرع احمر'],
+    category: 'fruits_legumes',
+    carbs_per_100g: 4.5,
+    protein_per_100g: 0.8,
+    fat_per_100g: 0.1,
+    fiber_per_100g: 2,
+    default_portion_g: 100,
+    source: 'CIQUAL',
+    confidence_base: 'high',
+    serving_unit_description: '1 portion de courge cuite (100 g ≈ 5 g glucides)',
+  },
+  {
+    id: 'legume-navet',
+    name_fr: 'Navet cuit',
+    name_ar: 'لفت',
+    name_tn: 'Left',
+    aliases: ['navet', 'navets', 'navets cuits', 'morceaux de navet'],
+    category: 'fruits_legumes',
+    carbs_per_100g: 3.5,
+    protein_per_100g: 0.9,
+    fat_per_100g: 0.2,
+    fiber_per_100g: 2.2,
+    default_portion_g: 100,
+    source: 'CIQUAL',
+    confidence_base: 'high',
+    serving_unit_description: '1 portion de navet cuit (100 g ≈ 4 g glucides)',
+  },
 ];
 
 /**
@@ -2974,13 +3056,32 @@ export interface FoodMatch {
 // pomme » ou « عصير تفاح », et « jus d'orange » dans « poulet au jus d'orange ». Un tel plat doit rester inconnu
 // (glucides à saisir avant toute dose) plutôt qu'être compté comme un fruit ou un jus. De même, « poisson pané »
 // ou « riz au poisson » n'est pas un poisson sans glucides.
-const EXACT_ONLY_ITEM = 'div-18';
+// « Riz au poisson frit », « courge farcie au riz » ou « graines de courge » non plus.
+const EXACT_ONLY_ITEMS = new Set([
+  'div-18', 'viande-poisson-frit', 'viande-poisson-pane', 'legume-salade-verte', 'legume-courge', 'legume-navet',
+]);
 const EXACT_ONLY_PHRASES = new Set(
   [
     "jus d'orange", "jus d'orange frais", "jus d'orange pressé", 'orange pressée', 'عصير تشينة',
     'poisson', 'poissons', 'حوت', 'سمك',
   ].map(foldForMatching)
 );
+
+// Espèces et mots de découpe : « filets de merlan panés » est un poisson pané, « poisson frit (rougets) » un poisson
+// frit. Sans cette règle, « filet de poisson pané » était pris pour un filet de poulet (0 g de glucides).
+const FISH_ITEMS = new Set(['viande-poisson-frit', 'viande-poisson-pane', 'viande-poisson-grille']);
+const FISH_WORDS =
+  /^(?:poissons?|rougets?|merlans?|sardines?|daurades?|dorades?|merous?|mulets?|loups?|maquereaux?|cabillauds?|colins?|lieus?|soles?|limandes?|tilapias?|pangas?)$/;
+const FISH_CUT_WORDS = /^(?:petite?s?|entiers?|filets?|de|du|des|d)$/;
+
+/** « Filets de merlan panés » → « poisson pane » ; undefined si la requête ne nomme aucun poisson. */
+function asGenericFish(folded: string): string | undefined {
+  const tokens = folded.split(' ').filter((t) => !FISH_CUT_WORDS.test(t));
+  const others = tokens.filter((t) => !FISH_WORDS.test(t));
+  if (others.length === tokens.length) return undefined;
+  // « frites » n'est pas ramené à « frit » : « poisson frites » est servi avec des frites
+  return ['poisson', ...others.map((t) => t.replace(/^(pane|frit|grille)(?:s|e|es)?$/, (word, root) => (/^frites?$/.test(word) ? word : root)))].join(' ');
+}
 
 let matchCandidatesCache: MatchCandidate[] | null = null;
 
@@ -3023,7 +3124,7 @@ function getMatchCandidates(): MatchCandidate[] {
         item,
         phrase,
         core: significantTokens(phrase).filter((t) => !MATCH_GENERIC_WORDS.has(t)),
-        exactOnly: item.id === EXACT_ONLY_ITEM || EXACT_ONLY_PHRASES.has(phrase),
+        exactOnly: EXACT_ONLY_ITEMS.has(item.id) || EXACT_ONLY_PHRASES.has(phrase),
         primary,
       });
     }
@@ -3064,6 +3165,7 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
 
   const qTokens = new Set(significantTokens(q));
   const qNegated = negatedTokens(q);
+  const genericFish = asGenericFish(q);
 
   let best: { item: FoodItem; score: number; quality: FoodMatchQuality } | undefined;
   for (const candidate of getMatchCandidates()) {
@@ -3082,6 +3184,8 @@ export function findFoodMatch(query: string): FoodMatch | undefined {
     if (phrase === q) {
       score = 1000 + bonus;
       quality = 'exact';
+    } else if (phrase === genericFish && FISH_ITEMS.has(item.id)) {
+      score = 900 + bonus;
     } else if (exactOnly) {
       continue;
     } else if (

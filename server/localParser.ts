@@ -70,6 +70,9 @@ const DATES: Matcher = { words: ['datte', 'dattes', 'tmar'], arabic: ['تمر'] 
 const NEGATION =
   /(?<= )(?:sans|ni|pas de|pas d|بدون|بلا|من غير) (?:(?:de|d|du|des|la|le|les|l) )?(pommes? de terre|(?:pain|khobz|خبز)(?: (?:tabouna|طابونة))?|(?!sucre |سكر )\S+)(?= )/g;
 
+// « حوت مقلي » (poisson frit), « بيض مقلي » (œufs au plat) : « مقلي » seul désigne sinon des frites
+const FRIED_NOT_FRIES = /(?<= )(\S*(?:حوت|سمك|سردين|تريليا|بيض)\S*) \S*مقلي\S*(?= )/g;
+
 // Mots qui ne désignent ni un aliment ni une quantité
 const FILLER = new Set(
   (
@@ -106,6 +109,7 @@ export function parseTextLocally(input: string): MealAnalysis | null {
       negated.push(food);
       return '';
     })
+    .replace(FRIED_NOT_FRIES, '$1')
     .replace(/(\d)(?=(?:morceau|bout|tranche))/g, '$1 ')
     .replace(/\s+/g, ' ')
     .trim();

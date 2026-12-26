@@ -117,7 +117,7 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
 
   const pendingReview = Boolean(meal.review_warnings?.length);
 
-  // Aliments absents de la base : leurs glucides doivent être renseignés avant toute dose
+  // Aliments absents de la base ou à préparation variable : leurs glucides doivent être confirmés avant toute dose
   const [carbDrafts, setCarbDrafts] = useState<Record<string, string>>({});
   const unverifiedFoods = meal.items.filter((item) => item.needs_carb_check).map((item) => item.name_fr);
 
@@ -596,9 +596,13 @@ export const PortionAdjustmentView: React.FC<PortionAdjustmentViewProps> = ({
                     {item.needs_carb_check && (
                       <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center gap-2 text-xs text-rose-900">
                         <span className="font-bold basis-full">
-                          {language === 'ar'
-                            ? 'غير موجود في القاعدة: أدخل الكربوهيدرات لكل 100 غ (من الملصق أو جدول)'
-                            : 'Aliment absent de la base : indiquez ses glucides pour 100 g (étiquette ou table)'}
+                          {item.food_id === 'viande-poisson-frit'
+                            ? language === 'ar'
+                              ? 'تحقّق من التغليف: 5 غ لكل 100 غ إذا كان السمك مغلّفًا بالدقيق، 13 غ إذا كان بالبقسماط'
+                              : 'Vérifiez l’enrobage : 5 g pour 100 g si le poisson est fariné, 13 g s’il est pané (chapelure)'
+                            : language === 'ar'
+                              ? 'غير موجود في القاعدة: أدخل الكربوهيدرات لكل 100 غ (من الملصق أو جدول)'
+                              : 'Aliment absent de la base : indiquez ses glucides pour 100 g (étiquette ou table)'}
                         </span>
                         <input
                           type="text"

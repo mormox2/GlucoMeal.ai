@@ -13,11 +13,14 @@ describe('Un poisson n’est pas un couscous', () => {
   });
 
   it.each([
-    ['poisson frit', 'حوت مقلي'],
-    ['poisson pané', 'حوت'],
-    ['poissons panés', 'سمك'],
-  ])('« %s » (« %s ») demande ses glucides : farine ou chapelure', (name_fr, name_ar) => {
-    const fish = item(name_fr, name_ar);
+    ['poisson frit', 'حوت', 'viande-poisson-frit'],
+    ['poissons panés', 'سمك', 'viande-poisson-pane'],
+  ])('« %s » (« %s ») n’est pas un poisson sans glucides', (name_fr, name_ar, id) => {
+    expect(item(name_fr, name_ar).food_id).toBe(id);
+  });
+
+  it('demande les glucides d’un beignet de poisson, absent de la base', () => {
+    const fish = item('beignets de poisson', 'حوت');
     expect(fish.food_id).toBeUndefined();
     expect(fish.needs_carb_check).toBe(true);
     expect(fish.carbs_per_100g).toBe(0); // 0 = à renseigner, et non une valeur proposée

@@ -29,6 +29,7 @@ export interface FoodItem {
   glycemic_index?: number; // Index Glycémique (0 - 100)
   glycemic_load?: number; // Charge Glycémique par portion standard
   aliases?: string[];
+  needs_carb_check?: boolean; // Glucides variables selon la préparation : à confirmer avant toute dose
 }
 
 export interface MealComponentItem {
@@ -46,7 +47,7 @@ export interface MealComponentItem {
   is_corrected: boolean;
   notes?: string;
   glycemic_index?: number;
-  needs_carb_check?: boolean; // Aliment absent de la base : glucides à renseigner avant toute dose
+  needs_carb_check?: boolean; // Aliment absent de la base ou à préparation variable : glucides à confirmer avant toute dose
   portion_basis?: 'standard' | 'count' | 'out_of_bounds'; // Origine du poids proposé (voir portionNotice)
   portion_count?: number; // Nombre de portions standard comptées
 }

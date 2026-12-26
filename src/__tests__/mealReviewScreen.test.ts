@@ -52,6 +52,13 @@ describe('Écran de vérification du repas', () => {
     expect(html).toContain('Dose bloquée');
   });
 
+  it('demande de vérifier l’enrobage d’un poisson frit', () => {
+    const html = render(meal(['Poisson frit']), confirmed);
+    expect(html).toContain('Vérifiez l’enrobage');
+    expect(html).not.toContain('Aliment absent de la base');
+    expect(html).toContain('Dose bloquée');
+  });
+
   it('demande les glucides d’un aliment inconnu', () => {
     const html = render(meal(['Gâteau au beurre']), confirmed);
     expect(html).toContain('Glucides pour 100 g de Gâteau au beurre');
