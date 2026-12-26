@@ -1,4 +1,4 @@
-import { findFoodMatch, calculateCarbsDeterministically } from '../src/data/tunisianFoodDatabase';
+import { findFoodMatch, calculateCarbsDeterministically, type FoodMatch } from '../src/data/tunisianFoodDatabase';
 import { PORTION_BOUNDS_G } from '../src/utils/portion';
 import { countedPortion, standardPortionG, type CountedPortion } from './standardPortions';
 
@@ -53,13 +53,34 @@ export interface MealAnalysis {
 // Aliments pratiquement sans glucides, reconnus seulement en tête du nom (« cake au café » est un cake)
 const NEGLIGIBLE_CARBS_HEAD = /^(omelettes?|oeufs?|œufs?|thon|poisson|viande|poulet|agneau|huile|beurre|eau)(?=$|[\s,.'’])/i;
 
+// Farine ou chapelure : ces aliments contiennent des glucides, même si la viande ou le poisson n'en a pas
+const COATED_FOOD = /(?:^|\s)(?:pan[ée]e?s?|frite?s?|beignets?|nuggets)(?=$|[\s,.'’])/i;
+
 /**
  * Valeur proposée pour un aliment absent de la base : ~0 g pour les aliments qui n'en contiennent
  * presque pas, sinon aucune (0 = à renseigner). Dans les deux cas l'utilisateur doit la confirmer
  * avant qu'une dose soit calculée : aucune valeur de glucides n'est devinée.
  */
 function suggestCarbsPer100g(name: string): number {
-  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) ? 1 : 0;
+  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) && !COATED_FOOD.test(name) ? 1 : 0;
+}
+
+/**
+ * Aliment de la base désigné par un composant : par son nom français, sinon par son nom arabe. Un nom arabe
+ * approximatif ne contredit pas un nom français presque sans glucides : « omelette » se dit « عجة », qui est
+ * aussi l'ojja, comptée 220 g. À l'inverse, « حوت » (poisson) ne fait pas d'un poisson pané un aliment sans glucides.
+ */
+export function matchComponent(comp: AiComponent): FoodMatch | undefined {
+  const nameFr = String(comp.name_fr ?? '');
+  const match = findFoodMatch(nameFr);
+  if (match || !comp.name_ar) return match;
+  const arabicMatch = findFoodMatch(String(comp.name_ar));
+  const suggested = suggestCarbsPer100g(nameFr);
+  if (!arabicMatch) return undefined;
+  const arabicCarbs = arabicMatch.item.carbs_per_100g;
+  const isTooHigh = suggested > 0 && arabicMatch.quality === 'prefix' && arabicCarbs > suggested;
+  const isTooLow = COATED_FOOD.test(nameFr) && arabicCarbs < 1;
+  return isTooHigh || isTooLow ? undefined : arabicMatch;
 }
 
 function normalizeConfidence(value: unknown, fallback: Confidence): Confidence {
@@ -81,7 +102,7 @@ export function componentToItem(
   portion: 'model' | 'standard' | 'counted' = 'model'
 ): MealItem {
   const name = (comp.name_fr || comp.name_ar || 'Aliment').toString().slice(0, 120);
-  const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : undefined);
+  const match = matchComponent(comp);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === 'prefix';
 
