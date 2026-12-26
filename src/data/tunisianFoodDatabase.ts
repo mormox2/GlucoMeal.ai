@@ -1241,9 +1241,11 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
   },
   {
     id: 'reg-16',
-    name_fr: 'Couscous au mérou / poisson (Djerba & Kerkennah)',
-    name_ar: 'كسكسي بالمناني / حوت جربة',
+    // Pas de « / » : « poisson » et « حوت » seuls deviendraient un autre nom de ce couscous
+    name_fr: 'Couscous au mérou ou autre poisson (Djerba & Kerkennah)',
+    name_ar: 'كسكسي بالمناني أو حوت جربة',
     name_tn: 'Kosksi bil hout',
+    aliases: ['couscous au mérou', 'couscous mérou', 'كسكسي بالمناني'],
     category: 'plats',
     carbs_per_100g: 24,
     protein_per_100g: 11.2,
@@ -2012,7 +2014,8 @@ export const TUNISIAN_FOOD_DATABASE: FoodItem[] = [
     name_tn: 'Houth mechwi',
     aliases: [
       'poisson grillé', 'daurade grillée', 'loup grillé', 'houth mechwi',
-      'حوت مشوي', 'وراطة مشوية', 'قاروص مشوي'
+      'حوت مشوي', 'وراطة مشوية', 'قاروص مشوي',
+      'poisson', 'poissons', 'حوت', 'سمك'
     ],
     category: 'viandes_proteines',
     carbs_per_100g: 0,
@@ -2969,10 +2972,14 @@ export interface FoodMatch {
 
 // Noms reconnus seulement s'ils forment toute la requête : « pomme » se retrouve dans « pommes frites », « tarte
 // pomme » ou « عصير تفاح », et « jus d'orange » dans « poulet au jus d'orange ». Un tel plat doit rester inconnu
-// (glucides à saisir avant toute dose) plutôt qu'être compté comme un fruit ou un jus.
+// (glucides à saisir avant toute dose) plutôt qu'être compté comme un fruit ou un jus. De même, « poisson pané »
+// ou « riz au poisson » n'est pas un poisson sans glucides.
 const EXACT_ONLY_ITEM = 'div-18';
 const EXACT_ONLY_PHRASES = new Set(
-  ["jus d'orange", "jus d'orange frais", "jus d'orange pressé", 'orange pressée', 'عصير تشينة'].map(foldForMatching)
+  [
+    "jus d'orange", "jus d'orange frais", "jus d'orange pressé", 'orange pressée', 'عصير تشينة',
+    'poisson', 'poissons', 'حوت', 'سمك',
+  ].map(foldForMatching)
 );
 
 let matchCandidatesCache: MatchCandidate[] | null = null;

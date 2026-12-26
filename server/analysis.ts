@@ -1,6 +1,6 @@
 import { Type } from '@google/genai';
 import { AiProviders, generateJson, parseImageDataUrl } from './ai';
-import { AiComponent, MealAnalysis, MealItem, componentToItem, hasLowConfidenceItem, totalCarbs } from './mealItems';
+import { AiComponent, MealAnalysis, MealItem, componentToItem, hasLowConfidenceItem, matchComponent, totalCarbs } from './mealItems';
 import {
   hasBreadUnit,
   hasOnlyNeutralWords,
@@ -9,7 +9,6 @@ import {
   sharedQuantities,
   unclaimedQuantities,
 } from './standardPortions';
-import { findFoodMatch } from '../src/data/tunisianFoodDatabase';
 
 /**
  * Échec d'analyse : aucune estimation de glucides n'est renvoyée (jamais de valeur par défaut).
@@ -157,7 +156,7 @@ export async function analyzeMealPhoto(ai: AiProviders, image: unknown): Promise
 
 /** Faux seulement pour un aliment de la base presque sans glucides (viande, légumes de couscous). */
 function hasSignificantCarbs(component: AiComponent): boolean {
-  const food = (findFoodMatch(String(component.name_fr ?? '')) || findFoodMatch(String(component.name_ar ?? '')))?.item;
+  const food = matchComponent(component)?.item;
   return !food || food.carbs_per_100g > 5;
 }
 

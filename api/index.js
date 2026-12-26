@@ -1306,9 +1306,11 @@ var TUNISIAN_FOOD_DATABASE = [
   },
   {
     id: "reg-16",
-    name_fr: "Couscous au m\xE9rou / poisson (Djerba & Kerkennah)",
-    name_ar: "\u0643\u0633\u0643\u0633\u064A \u0628\u0627\u0644\u0645\u0646\u0627\u0646\u064A / \u062D\u0648\u062A \u062C\u0631\u0628\u0629",
+    // Pas de « / » : « poisson » et « حوت » seuls deviendraient un autre nom de ce couscous
+    name_fr: "Couscous au m\xE9rou ou autre poisson (Djerba & Kerkennah)",
+    name_ar: "\u0643\u0633\u0643\u0633\u064A \u0628\u0627\u0644\u0645\u0646\u0627\u0646\u064A \u0623\u0648 \u062D\u0648\u062A \u062C\u0631\u0628\u0629",
     name_tn: "Kosksi bil hout",
+    aliases: ["couscous au m\xE9rou", "couscous m\xE9rou", "\u0643\u0633\u0643\u0633\u064A \u0628\u0627\u0644\u0645\u0646\u0627\u0646\u064A"],
     category: "plats",
     carbs_per_100g: 24,
     protein_per_100g: 11.2,
@@ -2199,7 +2201,11 @@ var TUNISIAN_FOOD_DATABASE = [
       "houth mechwi",
       "\u062D\u0648\u062A \u0645\u0634\u0648\u064A",
       "\u0648\u0631\u0627\u0637\u0629 \u0645\u0634\u0648\u064A\u0629",
-      "\u0642\u0627\u0631\u0648\u0635 \u0645\u0634\u0648\u064A"
+      "\u0642\u0627\u0631\u0648\u0635 \u0645\u0634\u0648\u064A",
+      "poisson",
+      "poissons",
+      "\u062D\u0648\u062A",
+      "\u0633\u0645\u0643"
     ],
     category: "viandes_proteines",
     carbs_per_100g: 0,
@@ -3119,7 +3125,17 @@ function negatedTokens(folded) {
 }
 var EXACT_ONLY_ITEM = "div-18";
 var EXACT_ONLY_PHRASES = new Set(
-  ["jus d'orange", "jus d'orange frais", "jus d'orange press\xE9", "orange press\xE9e", "\u0639\u0635\u064A\u0631 \u062A\u0634\u064A\u0646\u0629"].map(foldForMatching)
+  [
+    "jus d'orange",
+    "jus d'orange frais",
+    "jus d'orange press\xE9",
+    "orange press\xE9e",
+    "\u0639\u0635\u064A\u0631 \u062A\u0634\u064A\u0646\u0629",
+    "poisson",
+    "poissons",
+    "\u062D\u0648\u062A",
+    "\u0633\u0645\u0643"
+  ].map(foldForMatching)
 );
 var matchCandidatesCache = null;
 var COOKED_IN = /\s(?:cuite?|mijotée?)\s+(?:dans|au)\s/i;
@@ -3988,15 +4004,28 @@ function matchQuantities(description, quantityTexts) {
 
 // server/mealItems.ts
 var NEGLIGIBLE_CARBS_HEAD = /^(omelettes?|oeufs?|œufs?|thon|poisson|viande|poulet|agneau|huile|beurre|eau)(?=$|[\s,.'’])/i;
+var COATED_FOOD = /(?:^|\s)(?:pan[ée]e?s?|frite?s?|beignets?|nuggets)(?=$|[\s,.'’])/i;
 function suggestCarbsPer100g(name) {
-  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) ? 1 : 0;
+  return NEGLIGIBLE_CARBS_HEAD.test(name.trim()) && !COATED_FOOD.test(name) ? 1 : 0;
+}
+function matchComponent(comp) {
+  const nameFr = String(comp.name_fr ?? "");
+  const match = findFoodMatch(nameFr);
+  if (match || !comp.name_ar) return match;
+  const arabicMatch = findFoodMatch(String(comp.name_ar));
+  const suggested = suggestCarbsPer100g(nameFr);
+  if (!arabicMatch) return void 0;
+  const arabicCarbs = arabicMatch.item.carbs_per_100g;
+  const isTooHigh = suggested > 0 && arabicMatch.quality === "prefix" && arabicCarbs > suggested;
+  const isTooLow = COATED_FOOD.test(nameFr) && arabicCarbs < 1;
+  return isTooHigh || isTooLow ? void 0 : arabicMatch;
 }
 function normalizeConfidence(value, fallback) {
   return value === "high" || value === "medium" || value === "low" ? value : fallback;
 }
 function componentToItem(comp, idx, defaultConfidence, portion = "model") {
   const name = (comp.name_fr || comp.name_ar || "Aliment").toString().slice(0, 120);
-  const match = findFoodMatch(name) || (comp.name_ar ? findFoodMatch(comp.name_ar) : void 0);
+  const match = matchComponent(comp);
   const matchedFood = match?.item;
   const isApproximate = !match || match.quality === "prefix";
   let counted;
@@ -4161,7 +4190,7 @@ async function analyzeMealPhoto(ai, image) {
   };
 }
 function hasSignificantCarbs(component) {
-  const food = (findFoodMatch(String(component.name_fr ?? "")) || findFoodMatch(String(component.name_ar ?? "")))?.item;
+  const food = matchComponent(component)?.item;
   return !food || food.carbs_per_100g > 5;
 }
 async function analyzeMealText(ai, text, isArabic) {
