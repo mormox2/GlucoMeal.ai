@@ -3,7 +3,7 @@ import type { AiInput, AiResult } from './ai';
 
 // Modèles configurables (les modèles Gemini sont régulièrement retirés : ne pas les figer dans le code)
 export function getGeminiModel(): string {
-  return process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  return process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 }
 
 function getGeminiFallbackModel(): string | undefined {
@@ -62,7 +62,8 @@ export async function callGemini<T>(
       });
       const raw = response.text?.trim();
       if (!raw) throw new Error('Réponse vide du modèle.');
-      return { data: JSON.parse(raw) as T, model: `gemini/${model}` };
+      // Google peut répondre avec un autre modèle que celui demandé (modèle retiré) : garder le vrai nom
+      return { data: JSON.parse(raw) as T, model: `gemini/${response.modelVersion || model}` };
     } catch (err) {
       lastError = err;
       console.warn(`Gemini (${model}) en échec:`, (err as Error)?.message);

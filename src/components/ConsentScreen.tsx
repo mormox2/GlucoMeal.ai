@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Cloud, BarChart3, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { ConsentState, saveConsent } from '../utils/consent';
+import { ConsentState, FREE_AI_NOTICE, saveConsent } from '../utils/consent';
 import { isCloudConfigured } from '../services/supabase';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 
@@ -60,6 +60,7 @@ export const ConsentScreen: React.FC<ConsentScreenProps> = ({ onAccept, onDeclin
             {isAr
               ? 'أوافق على معالجة قياسات السكر والجرعات والوجبات على هذا الجهاز، وعلى إرسال صور وأوصاف وجباتي إلى Google Gemini لتحليلها (أو إلى خدمة NVIDIA NIM في الولايات المتحدة إذا تعذّر ذلك).'
               : 'J’accepte le traitement de mes glycémies, doses et repas sur cet appareil, et l’envoi des photos et descriptions de repas à Google Gemini pour leur analyse (ou au service NVIDIA NIM, aux États-Unis, si Gemini est indisponible).'}
+            <span className="block mt-1.5 font-semibold text-amber-900">{isAr ? FREE_AI_NOTICE.ar : FREE_AI_NOTICE.fr}</span>
           </span>
         </label>
 
