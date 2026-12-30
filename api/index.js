@@ -3710,7 +3710,7 @@ function runAutomatedBenchmark(dataset = TUNISIAN_DATASET, predictions = {}) {
 // server/gemini.ts
 import { GoogleGenAI } from "@google/genai";
 function getGeminiModel() {
-  return process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 function getGeminiFallbackModel() {
   return process.env.GEMINI_FALLBACK_MODEL || void 0;
@@ -3749,7 +3749,7 @@ async function callGemini(ai, input, responseSchema, systemInstruction) {
       });
       const raw = response.text?.trim();
       if (!raw) throw new Error("R\xE9ponse vide du mod\xE8le.");
-      return { data: JSON.parse(raw), model: `gemini/${model}` };
+      return { data: JSON.parse(raw), model: `gemini/${response.modelVersion || model}` };
     } catch (err) {
       lastError = err;
       console.warn(`Gemini (${model}) en \xE9chec:`, err?.message);

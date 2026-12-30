@@ -7,7 +7,7 @@
 [![React: 19.0.1](https://img.shields.io/badge/React-19.0.1-61DAFB.svg?style=flat-square&logo=react)](#)
 [![TypeScript: 5.8](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg?style=flat-square&logo=typescript)](#)
 [![Tailwind CSS: 4.1](https://img.shields.io/badge/Tailwind_CSS-v4.1-38B2AC.svg?style=flat-square&logo=tailwind-css)](#)
-[![Gemini: 2.5 Flash](https://img.shields.io/badge/Google_Gemini-2.5_Flash-4285F4.svg?style=flat-square&logo=google)](#)
+[![Gemini: 3.5 Flash-Lite](https://img.shields.io/badge/Google_Gemini-3.5_Flash--Lite-4285F4.svg?style=flat-square&logo=google)](#)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres_%26_Auth-3ECF8E.svg?style=flat-square&logo=supabase)](#)
 [![Tests: Vitest 150](https://img.shields.io/badge/Tests-150%20%2B%206%20r%C3%A8gles-10B981.svg?style=flat-square&logo=vitest)](#-tests--assurance-qualité)
 [![PWA: Offline Ready](https://img.shields.io/badge/PWA-Offline%20%26%20Installable-7C3AED.svg?style=flat-square)](#)
@@ -66,7 +66,7 @@ En **Tunisie et au Maghreb**, les personnes diabétiques font face à un défi s
 
 ```mermaid
 flowchart TD
-    A[Patient: Photo / Voix Derja / Texte / Code-barres] --> B[Moteur Vision / NLU: Gemini 2.5 Flash]
+    A[Patient: Photo / Voix Derja / Texte / Code-barres] --> B[Moteur Vision / NLU: Gemini]
     B -->|Décomposition Sémantique| C[Composants Alimentaires Identifiés + Poids Visuels en Grammes]
     C --> D[Moteur Déterministe GlucoMeal]
     E[(Base nutritionnelle GlucoMeal — 154 aliments)] --> D
@@ -76,7 +76,7 @@ flowchart TD
     H --> I[Dose d'Insuline Recommandée avec Alertes Cliniques]
 ```
 
-1. **L'IA (Gemini 2.5 Flash) s'occupe de la perception :** Elle identifie visuellement les aliments constitutifs de l'assiette et estime les volumes en grammes.
+1. **L'IA (Gemini) s'occupe de la perception :** Elle identifie visuellement les aliments constitutifs de l'assiette et estime les volumes en grammes.
 2. **Le moteur déterministe calcule les glucides :** Chaque composant est rapproché de la base nutritionnelle de GlucoMeal (154 aliments, valeurs inspirées des tables INNT / CIQUAL). Un composant absent de la base ou dont le poids estimé est hors bornes (5 à 1500 g) est marqué en confiance faible, avec une note invitant à vérifier :
    $$\text{Glucides (g)} = \frac{\text{Poids confirmé (g)} \times \text{Teneur aux 100g}}{100}$$
 3. **La précision dépend de l'estimation des poids par l'IA**, qui reste la principale source d'erreur : la formule est exacte, pas le poids.
@@ -90,7 +90,7 @@ flowchart TD
 
 | Mode | Description | Cas d'Usage |
 |---|---|---|
-| 📸 **Photo / Caméra** | Prise de vue sous angle à 45° ou zénithal (90°). Détection multi-composants instantanée via Gemini 2.5 Flash. | Repas complets, assiettes familiales, restaurants. |
+| 📸 **Photo / Caméra** | Prise de vue sous angle à 45° ou zénithal (90°). Détection multi-composants instantanée via Gemini. | Repas complets, assiettes familiales, restaurants. |
 | 🎙️ **Voix en Derja Tunisienne** | Saisie vocale avec compréhension du dialecte tunisien (ex: *"Sahn couscous bel khadhra w lham djeja w gazouza sghira"*). | Repas pris sur le pouce, enfants, personnes âgées. |
 | ⌨️ **Saisie Texte Naturel** | Description libre en français ou arabe avec extraction automatique des quantités. | Repas simples ou corrections manuelles rapides. |
 | 🏷️ **Code-Barres & OCR Étiquette** | Scanner ZXing (Open Food Facts) + **OCR d'étiquettes nutritionnelles par IA** pour produits locaux ou artisanaux sans code-barres. | Biscuits, yaourts, conserves, canettes, snacks industriels. |
@@ -203,7 +203,7 @@ GlucoMeal intègre un banc d'évaluation interne pour mesurer l'écart entre les
 | **Frontend UI** | React 19, TypeScript 5.8, Tailwind CSS v4, Motion, Lucide Icons, Recharts |
 | **PWA & Offline** | Service Worker (`sw.js`), Manifest Web App, IndexedDB / LocalStorage, Persistent Cache |
 | **Backend & API** | Node.js, Express, Vercel Serverless Function (`api/index.js`), esbuild |
-| **Moteur IA** | Google Gen AI SDK (`@google/genai`), modèle configurable (`GEMINI_MODEL`, défaut `gemini-2.5-flash`) avec repli facultatif (`GEMINI_FALLBACK_MODEL`) et délai maximal, puis un relais compatible OpenAI (`AI_RELAY_API_KEY`, NVIDIA NIM par défaut) |
+| **Moteur IA** | Google Gen AI SDK (`@google/genai`), modèle configurable (`GEMINI_MODEL`, défaut `gemini-3.5-flash-lite`) avec repli facultatif (`GEMINI_FALLBACK_MODEL`) et délai maximal, puis un relais compatible OpenAI (`AI_RELAY_API_KEY`, NVIDIA NIM par défaut) |
 | **Base de Données & Auth** | Supabase : Postgres avec Row Level Security, Auth (anonyme & e-mail), Realtime |
 | **Sécurité & Règles** | Limiteur de requêtes par IP, CORS restreint, en-têtes HTTP (CSP, HSTS, Permissions-Policy) dans `vercel.json`, politiques RLS (`supabase/migrations`) testées avec pgTAP |
 | **Scanner & Code-barres** | ZXing Browser (`@zxing/browser`, `@zxing/library`), Open Food Facts API |
@@ -357,7 +357,7 @@ Cette commande compile le frontend Vite dans `/dist` puis régénère `api/index
 | Variable | Requis | Description |
 |---|---|---|
 | `GEMINI_API_KEY` | **Oui**, ou `AI_RELAY_API_KEY` | Clé API Google Gemini, fournisseur principal (analyse photo, texte et étiquettes). |
-| `GEMINI_MODEL` | Non | Modèle Gemini principal (défaut `gemini-2.5-flash`). |
+| `GEMINI_MODEL` | Non | Modèle Gemini principal (défaut `gemini-3.5-flash-lite`). |
 | `GEMINI_FALLBACK_MODEL` | Non | Modèle de repli essayé si le principal échoue (aucun par défaut). |
 | `GEMINI_TIMEOUT_MS` | Non | Délai maximal d'un appel Gemini en ms (défaut `25000`). |
 | `AI_RELAY_API_KEY` | Recommandé | Clé du relais IA compatible OpenAI, utilisé quand Gemini est indisponible (quota gratuit épuisé, panne). Par défaut NVIDIA NIM (clé `nvapi-…` sur build.nvidia.com, gratuite). Peut remplacer Gemini. |
@@ -461,7 +461,7 @@ La base Supabase est verrouillée par des politiques Row Level Security définie
 
 ## 🔏 Confidentialité & Consentement
 
-- **Consentement explicite** (RGPD art. 9, loi tunisienne n° 2004-63) demandé avant toute utilisation : le traitement des données de santé et l'envoi des repas à Google Gemini (ou à NVIDIA NIM en relais) sont obligatoires pour utiliser l'application ; la **sauvegarde cloud** et la **mesure d'audience** (Vercel Analytics) sont facultatives et désactivées par défaut.
+- **Consentement explicite** (RGPD art. 9, loi tunisienne n° 2004-63) demandé avant toute utilisation : le traitement des données de santé et l'envoi des repas à Google Gemini (ou à NVIDIA NIM en relais) sont obligatoires pour utiliser l'application ; l'écran indique qu'avec la clé Gemini gratuite de la version d'essai, Google peut réutiliser les repas et les faire relire (texte `FREE_AI_NOTICE`, à retirer avec une clé payante) ; la **sauvegarde cloud** et la **mesure d'audience** (Vercel Analytics) sont facultatives et désactivées par défaut.
 - Le consentement est versionné (`src/utils/consent.ts`) : il est redemandé à chaque changement substantiel de la politique.
 - **Profil > Confidentialité** : modifier ses choix, lire la politique, et **supprimer toutes ses données** (appareil, file d'attente hors-ligne, repas, profil, codes de partage et compte Supabase).
 - Les identifiants de capteurs (Nightscout, comptes CGM) restent sur l'appareil.

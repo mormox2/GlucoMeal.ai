@@ -2,7 +2,17 @@
  * Consentement au traitement des données de santé (RGPD art. 9, loi tunisienne n° 2004-63).
  * Version incrémentée à chaque changement substantiel de la politique : le consentement est alors redemandé.
  */
-export const CONSENT_VERSION = 4;
+export const CONSENT_VERSION = 5;
+
+/**
+ * Conditions de l'offre gratuite de Gemini, utilisée pour la version d'essai : Google peut réutiliser les
+ * repas envoyés et les faire relire, et demande de ne pas y mettre de données personnelles.
+ * Avec une clé payante, retirer ce texte et incrémenter CONSENT_VERSION.
+ */
+export const FREE_AI_NOTICE = {
+  fr: 'Version d’essai : avec l’offre gratuite de Gemini, Google peut réutiliser ces photos et descriptions pour améliorer ses produits, et des personnes peuvent les relire. Ne photographiez personne et n’écrivez aucun nom ni donnée personnelle.',
+  ar: 'نسخة تجريبية : مع العرض المجاني من Gemini، يمكن لشركة Google إعادة استخدام هذه الصور والأوصاف لتحسين منتجاتها، وقد يراجعها أشخاص. لا تصوّر أشخاصاً ولا تكتب أي اسم أو بيانات شخصية.',
+};
 const CONSENT_KEY = 'glucomal_consent_v1';
 
 export interface ConsentState {
